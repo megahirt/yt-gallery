@@ -4,8 +4,25 @@
     {
       "name": "gallery-sample",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "gallery", "run", "dev:sample"],
+      "runtimeArgs": [
+        "--prefix",
+        "gallery",
+        "run",
+        "dev:sample"
+      ],
       "port": 5174
+    },
+    {
+      "name": "review",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "--directory",
+        "fetch",
+        "review.py",
+        "--no-open"
+      ],
+      "port": 8765
     }
   ]
 }

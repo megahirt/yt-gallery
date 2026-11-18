@@ -28,6 +28,8 @@ uv run export_tags.py            # Export CSV for bulk-editing tags
 uv run set_tags.py               # Push edited tags back to YouTube
 uv run download_media.py         # 360p copy of every video → media/ (gitignored; for analysis; needs yt-dlp + ffmpeg)
 uv run analyze_media.py --all    # Local AI proposals (Ollama + whisper.cpp) → proposals/ + proposals/index.html; tag list is catalog/tag_vocabulary.md (private)
+uv run review.py                 # Local review page (127.0.0.1:8765) for the proposals; saves to catalog/ (review.json, catalog.json, pending_youtube.json)
+uv run prune_deleted.py          # After deleting videos on YouTube (fetch first): moves their catalog entries to catalog/deleted.json and local files to deleted/ folders; --apply to do it
 uv run pytest tests/             # Unit tests (mock all Google APIs)
 ```
 
