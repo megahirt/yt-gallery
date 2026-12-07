@@ -135,24 +135,54 @@ test.describe('TV home', () => {
 		await expect(page.locator('button.tv-year[data-year="2018"]')).toHaveAttribute('aria-current', 'true');
 	});
 
+	const FOCUS_CSS = `.tv-card:focus {
+		outline: 5px solid #FFD54F;
+		outline-offset: 4px;
+		box-shadow: 0 0 0 10px rgba(255,213,79,.35);
+		transform: scale(1.04);
+	}`;
+	// outline-offset 4 + outline 5 + spread 10 is 19, but the spread covers the
+	// outline, so the glow reaches 14; boundingBox already includes the scale.
+	const REACH = 15;
+
+	async function scrollBox(page: Page) {
+		return page.evaluate(() => {
+			const r = document.querySelector('.tv-scroll')!.getBoundingClientRect();
+			const c = document.querySelector('.tv-scroll')!.clientWidth;
+			return { left: r.left, top: r.top, right: r.left + c };
+		});
+	}
+
 	test('focus highlight of a first-column card is not clipped', async ({ page }) => {
 		await page.setViewportSize({ width: 1280, height: 720 });
-		await page.addStyleTag({
-			content: `.tv-card:focus {
-				outline: 5px solid #FFD54F;
-				outline-offset: 4px;
-				box-shadow: 0 0 0 10px rgba(255,213,79,.35);
-				transform: scale(1.04);
-			}`
-		});
+		await page.addStyleTag({ content: FOCUS_CSS });
 		const card = page.locator('.tv-card').first();
 		await card.focus();
 		const box = (await card.boundingBox())!;
-		const scroll = (await page.locator('.tv-scroll').boundingBox())!;
-		// outline-offset + outline width + spread, plus the scale
-		const reach = 15;
-		expect(box.x - reach).toBeGreaterThanOrEqual(scroll.x);
-		expect(box.y - reach).toBeGreaterThanOrEqual(scroll.y);
+		const sb = await scrollBox(page);
+		expect(box.x - REACH).toBeGreaterThanOrEqual(sb.left);
+		expect(box.y - REACH).toBeGreaterThanOrEqual(sb.top);
+	});
+
+	test('focus highlight of a last-column card is not clipped', async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await page.addStyleTag({ content: FOCUS_CSS });
+		const card = page.locator('#tv-year-2024 + .tv-grid .tv-card').nth(3);
+		await card.focus();
+		const box = (await card.boundingBox())!;
+		const sb = await scrollBox(page);
+		expect(box.x + box.width + REACH).toBeLessThanOrEqual(sb.right);
+	});
+
+	test('focus highlight of a card scrolled to the top edge is not clipped', async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await page.addStyleTag({ content: FOCUS_CSS });
+		const card = page.locator('#tv-year-2020 + .tv-grid .tv-card').first();
+		await card.focus();
+		await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+		const box = (await card.boundingBox())!;
+		const sb = await scrollBox(page);
+		expect(box.y - REACH).toBeGreaterThanOrEqual(sb.top);
 	});
 
 	test('OK on a card opens the TV video page', async ({ page }) => {
