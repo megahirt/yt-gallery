@@ -213,11 +213,32 @@ test.describe('TV voice search', () => {
 		await expect(page.locator('.tv-card')).toHaveCount(0);
 	});
 
-	test('year strip only lists years with results', async ({ page }) => {
+	test('filler words are dropped', async ({ page }) => {
 		await openHome(page);
+		await voice(page, 'the grandma party at my birthday');
+		await expect(page.getByText('Results for “the grandma party at my birthday”')).toBeVisible();
+		await expect(page.locator('.tv-card')).toHaveCount(1);
+		await expect(page.locator('.tv-card')).toContainText("Grandma's Birthday Party");
+	});
+
+	test('a phrase of only filler words is matched whole', async ({ page }) => {
+		await openHome(page);
+		await voice(page, 'the');
+		await expect(page.getByText('Results for “the”')).toBeVisible();
+		// Only the vacation video contains "the" ("to the beach").
+		await expect(page.locator('.tv-card')).toHaveCount(1);
+		await expect(page.locator('.tv-card')).toContainText('Family Vacation 2023');
+	});
+
+	test('year strip only lists years with results', async ({ page }) => {
+		await page.unroute('**/videos.json');
+		await mockVideos(page, [...sampleVideos, tvVideo('old2015', '2015-05-01T12:00:00Z', '2015-05-01T00:00:00Z')]);
+		await openHome(page);
+		await expect(page.locator('button.tv-year')).toHaveText(['2023', '2015']);
 		await voice(page, 'christmas');
 		await expect(page.getByText('Results for “christmas”')).toBeVisible();
 		await expect(page.locator('button.tv-year')).toHaveText(['2023']);
+		await expect(page.locator('h2.tv-year-heading')).toHaveText(['2023']);
 	});
 
 	test('Back clears the search', async ({ page }) => {
