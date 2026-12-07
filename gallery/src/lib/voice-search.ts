@@ -22,6 +22,6 @@ export function matchesVoice(video: Video, words: string[]): boolean {
 		video.description,
 		...video.tags,
 		...video.playlists.map((p) => p.title)
-	].map((f) => f.toLowerCase());
+	].map((f) => f.toLowerCase().replace(/[’‘]/g, "'"));
 	return words.every((w) => fields.some((f) => f.includes(w)));
 }

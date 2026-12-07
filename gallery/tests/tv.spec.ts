@@ -135,6 +135,40 @@ test.describe('TV home', () => {
 		await expect(page.locator('button.tv-year[data-year="2018"]')).toHaveAttribute('aria-current', 'true');
 	});
 
+	test('Left from a deep card keeps the scroll and Right returns to the card', async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 720 });
+		const card = page.locator('#tv-year-2022 + .tv-grid .tv-card[data-tv-left]').nth(1);
+		const id = await card.getAttribute('data-id');
+		await card.focus();
+		const before = await page.evaluate(() => document.querySelector('.tv-scroll')!.scrollTop);
+		const year = page.locator('button.tv-year[data-year="2022"]');
+		await year.focus();
+		await expect(year).toBeFocused();
+		expect(await page.evaluate(() => document.querySelector('.tv-scroll')!.scrollTop)).toBe(before);
+		const sel = await year.getAttribute('data-tv-right');
+		expect(await page.evaluate((s) => document.querySelector(s!)?.getAttribute('data-id'), sel)).toBe(id);
+	});
+
+	test('moving within the strip still scrolls and Right goes to the first video', async ({ page }) => {
+		const card = page.locator('#tv-year-2022 + .tv-grid .tv-card[data-tv-left]').nth(1);
+		await card.focus();
+		await page.locator('button.tv-year[data-year="2022"]').focus();
+		await page.locator('button.tv-year[data-year="2018"]').focus();
+		await expect
+			.poll(async () =>
+				page.evaluate(() => {
+					const d =
+						document.querySelector('#tv-year-2018')!.getBoundingClientRect().top -
+						document.querySelector('.tv-scroll')!.getBoundingClientRect().top;
+					return d >= -1 && d <= 80;
+				})
+			)
+			.toBe(true);
+		await page.locator('button.tv-year[data-year="2022"]').focus();
+		const sel = await page.locator('button.tv-year[data-year="2022"]').getAttribute('data-tv-right');
+		expect(await page.evaluate((s) => document.querySelector(s!)?.getAttribute('data-id'), sel)).toBe('v2022-7');
+	});
+
 	const FOCUS_CSS = `.tv-card { transition: none !important; }
 	.tv-card:focus {
 		outline: 5px solid #FFD54F;
@@ -250,6 +284,14 @@ test.describe('TV voice search', () => {
 		await expect(page.getByText('Results for “Grandma\'s birthday!”')).toBeVisible();
 		await expect(page.locator('.tv-card')).toHaveCount(1);
 		await expect(page.locator('.tv-card')).toContainText("Grandma's Birthday Party");
+	});
+
+	test('curly apostrophes in video fields still match', async ({ page }) => {
+		await mockVideos(page, [{ ...sampleVideos[0], id: 'curly1', title: 'Grandma’s Birthday', description: '', tags: [], playlists: [] }]);
+		await openHome(page);
+		await voice(page, "grandma's");
+		await expect(page.locator('.tv-card')).toHaveCount(1);
+		await expect(page.locator('.tv-card')).toContainText('Grandma’s Birthday');
 	});
 
 	test('words can come from different fields', async ({ page }) => {

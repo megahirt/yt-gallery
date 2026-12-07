@@ -4,6 +4,26 @@
 		current,
 		onfocusyear
 	}: { years: number[]; current: number | null; onfocusyear: (year: number) => void } = $props();
+
+	// When focus arrives from a card, Right should return to that card.
+	let returnTo = $state<Record<number, string>>({});
+
+	function rightTarget(year: number): string {
+		const id = returnTo[year];
+		return id
+			? `.tv-card[data-id="${CSS.escape(id)}"]`
+			: `#tv-year-${year} + .tv-grid .tv-card:first-child`;
+	}
+
+	function onfocus(e: FocusEvent, year: number) {
+		const card = (e.relatedTarget as Element | null)?.closest?.('.tv-card');
+		if (card) {
+			returnTo[year] = card.getAttribute('data-id') ?? '';
+			return;
+		}
+		delete returnTo[year];
+		onfocusyear(year);
+	}
 </script>
 
 <nav class="tv-strip" aria-label="Years">
@@ -11,9 +31,9 @@
 		<button
 			class="tv-year"
 			data-year={year}
-			data-tv-right={`#tv-year-${year} + .tv-grid .tv-card:first-child`}
+			data-tv-right={rightTarget(year)}
 			aria-current={current === year ? 'true' : undefined}
-			onfocus={() => onfocusyear(year)}
+			onfocus={(e) => onfocus(e, year)}
 			onclick={() => onfocusyear(year)}
 		>
 			{year}

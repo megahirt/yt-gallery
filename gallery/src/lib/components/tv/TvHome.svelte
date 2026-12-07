@@ -122,8 +122,6 @@
 	.tv-top {
 		padding: 16px 32px 8px;
 		flex-shrink: 0;
-	}
-	.tv-top {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
