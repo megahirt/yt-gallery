@@ -22,6 +22,7 @@ test.describe('TV mode switch', () => {
 
 	test('laptop has no data-tv', async ({ page }) => {
 		await page.goto('/');
+		await expect(page.getByText('Family Vacation 2023').first()).toBeVisible();
 		await expect(page.locator('html')).not.toHaveAttribute('data-tv', /.*/);
 	});
 
@@ -41,8 +42,10 @@ test.describe('TV mode switch', () => {
 		await page.goto('/?tv=1');
 		await expect(page.locator('html[data-tv]')).toHaveCount(1);
 		await page.goto('/?tv=0');
+		await expect(page.getByText('Family Vacation 2023').first()).toBeVisible();
 		await expect(page.locator('html')).not.toHaveAttribute('data-tv', /.*/);
 		await page.goto('/');
+		await expect(page.getByText('Family Vacation 2023').first()).toBeVisible();
 		await expect(page.locator('html')).not.toHaveAttribute('data-tv', /.*/);
 	});
 
