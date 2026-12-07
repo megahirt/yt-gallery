@@ -135,14 +135,16 @@ test.describe('TV home', () => {
 		await expect(page.locator('button.tv-year[data-year="2018"]')).toHaveAttribute('aria-current', 'true');
 	});
 
-	const FOCUS_CSS = `.tv-card:focus {
+	const FOCUS_CSS = `.tv-card { transition: none !important; }
+	.tv-card:focus {
 		outline: 5px solid #FFD54F;
 		outline-offset: 4px;
 		box-shadow: 0 0 0 10px rgba(255,213,79,.35);
 		transform: scale(1.04);
 	}`;
-	// outline-offset 4 + outline 5 + spread 10 is 19, but the spread covers the
-	// outline, so the glow reaches 14; boundingBox already includes the scale.
+	// The outline extends 4 + 5 = 9px beyond the border box and the shadow spread
+	// is 10px, so the outermost extent is max(9, 10) = 10px (about 10.4px after
+	// the 1.04 scale); 15 leaves margin. boundingBox already includes the scale.
 	const REACH = 15;
 
 	async function scrollBox(page: Page) {
