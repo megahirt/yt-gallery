@@ -5,6 +5,8 @@
 	import { SITE_NAME } from '$lib/config';
 	import type { Video } from '$lib/types';
 	import { formatFilmedDate, formatUploadDate, videoTime, videoYear } from '$lib/dates';
+	import { tv } from '$lib/tv.svelte';
+	import TvVideo from '$lib/components/tv/TvVideo.svelte';
 	import VideoCard from '$lib/components/VideoCard.svelte';
 
 	type VideoStore = {
@@ -94,6 +96,15 @@
 	<title>{video?.title ?? 'Video'} — {SITE_NAME}</title>
 </svelte:head>
 
+{#if tv.on}
+	{#if store.loading}
+		<p class="state-msg">Loading...</p>
+	{:else if !video}
+		<p class="state-msg">Video not found.</p>
+	{:else}
+		<TvVideo {video} />
+	{/if}
+{:else}
 <div class="page-shell">
 	<!-- Top bar -->
 	<div class="topbar">
@@ -255,6 +266,7 @@
 		{/if}
 	</div>
 </div>
+{/if}
 
 <style>
 	.page-shell {

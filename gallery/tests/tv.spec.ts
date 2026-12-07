@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { sampleVideos } from './fixtures/sample-videos.js';
+import { FAKE_YT } from './fixtures/fake-youtube.js';
 
 /**
  * Intercept the /videos.json request and respond with the provided data.
@@ -249,5 +250,169 @@ test.describe('TV voice search', () => {
 		await page.goBack();
 		await expect(page.getByText('Results for')).toHaveCount(0);
 		await expect(page.locator('.tv-card')).toHaveCount(sampleVideos.length);
+	});
+});
+
+test.describe('TV video page', () => {
+	test.beforeEach(async ({ page }) => {
+		await mockVideos(page);
+		await page.route('**youtube-nocookie.com/embed/**', (route) =>
+			route.fulfill({ status: 200, contentType: 'text/html', body: FAKE_YT })
+		);
+		await page.clock.install();
+	});
+
+	async function ytState(page: Page, n: number) {
+		const frame = page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'));
+		if (!frame) throw new Error('no embed frame');
+		await frame.evaluate((s) => (window as unknown as { setState(n: number): void }).setState(s), n);
+	}
+
+	async function openVideo(page: Page, id = 'vacationVid1') {
+		await page.goto('/?tv=1');
+		await expect(page.locator('.tv-card').first()).toBeVisible();
+		await page.goto(`/video/${id}`);
+		await expect(page.locator('.tv-video')).toBeVisible();
+		await expect(page.locator('.tv-player iframe')).toBeVisible();
+		await expect.poll(() => page.frames().some((f) => f.url().includes('youtube-nocookie.com/embed'))).toBe(true);
+		await expect.poll(() =>
+			page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))!
+				.evaluate(() => typeof (window as unknown as { setState?: unknown }).setState)
+		).toBe('function');
+	}
+
+	const expanded = (page: Page, v: 'true' | 'false') =>
+		expect(page.locator('.tv-video')).toHaveAttribute('data-expanded', v);
+
+	async function expand(page: Page) {
+		await ytState(page, 1);
+		await page.clock.runFor(5100);
+		await expanded(page, 'true');
+	}
+
+	test('shows only the player and details', async ({ page }) => {
+		await openVideo(page);
+		await expect(page.getByRole('heading', { name: 'Family Vacation 2023' })).toBeVisible();
+		await expect(page.getByText('Filmed July 10, 2023')).toBeVisible();
+		await expect(page.getByText('Our summer trip to the beach. Fun in the sun!')).toBeVisible();
+		await expect(page.locator('.tv-video').getByText('Vacations')).toBeVisible();
+		for (const name of ['Back to Gallery', 'Copy link', 'Watch on YouTube', 'Previous', 'Next', 'More from']) {
+			await expect(page.getByRole('link', { name })).toHaveCount(0);
+			await expect(page.getByRole('button', { name })).toHaveCount(0);
+		}
+		await expect(page.getByText('More from')).toHaveCount(0);
+		const focusable = page.locator('.tv-video').locator('a[href], button, [tabindex]:not([tabindex="-1"])');
+		await expect(focusable).toHaveCount(1);
+		await expect(focusable.first()).toHaveClass(/tv-player/);
+	});
+
+	test('autoplays', async ({ page }) => {
+		await openVideo(page);
+		const src = await page.locator('.tv-player iframe').getAttribute('src');
+		expect(src).toMatch(/autoplay=1/);
+		expect(src).toMatch(/enablejsapi=1/);
+		expect(src).toContain('https://www.youtube-nocookie.com/embed/vacationVid1');
+	});
+
+	test('expands after 5 seconds of playing', async ({ page }) => {
+		await openVideo(page);
+		await expanded(page, 'false');
+		await ytState(page, 1);
+		await page.clock.runFor(4900);
+		await expanded(page, 'false');
+		await page.clock.runFor(200);
+		await expanded(page, 'true');
+	});
+
+	test('pause collapses', async ({ page }) => {
+		await openVideo(page);
+		await expand(page);
+		await ytState(page, 2);
+		await expanded(page, 'false');
+		await expect(page.getByRole('heading', { name: 'Family Vacation 2023' })).toBeVisible();
+	});
+
+	test('play again expands after another 5 s', async ({ page }) => {
+		await openVideo(page);
+		await expand(page);
+		await ytState(page, 2);
+		await expanded(page, 'false');
+		await ytState(page, 1);
+		await page.clock.runFor(4900);
+		await expanded(page, 'false');
+		await page.clock.runFor(200);
+		await expanded(page, 'true');
+	});
+
+	test('pausing during the wait restarts the timer', async ({ page }) => {
+		await openVideo(page);
+		await ytState(page, 1);
+		await page.clock.runFor(3000);
+		await ytState(page, 2);
+		await ytState(page, 1);
+		await page.clock.runFor(3000);
+		await expanded(page, 'false');
+		await page.clock.runFor(2100);
+		await expanded(page, 'true');
+	});
+
+	test('buffering does not collapse', async ({ page }) => {
+		await openVideo(page);
+		await expand(page);
+		await ytState(page, 3);
+		await expanded(page, 'true');
+	});
+
+	test('ending collapses and stays on the page', async ({ page }) => {
+		await openVideo(page);
+		await expand(page);
+		const url = page.url();
+		await ytState(page, 0);
+		await expanded(page, 'false');
+		expect(page.url()).toBe(url);
+	});
+
+	test('opening another video starts fresh', async ({ page }) => {
+		await page.goto('/?tv=1');
+		await expect(page.locator('.tv-card').first()).toBeVisible();
+		await page.locator('.tv-card[data-id="vacationVid1"]').click();
+		await expect(page).toHaveURL(/\/video\/vacationVid1$/);
+		await expect(page.locator('.tv-player iframe')).toBeVisible();
+		await expect.poll(() =>
+			page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))
+				?.evaluate(() => typeof (window as unknown as { setState?: unknown }).setState)
+		).toBe('function');
+		await ytState(page, 1);
+		await page.clock.runFor(3000);
+		await page.evaluate(() => history.back());
+		await expect(page.locator('.tv-card').first()).toBeVisible();
+		await page.locator('.tv-card[data-id="birthdayVid2"]').click();
+		await expect(page).toHaveURL(/\/video\/birthdayVid2$/);
+		await expect(page.locator('.tv-player iframe')).toBeVisible();
+		await page.clock.runFor(3000);
+		await expanded(page, 'false');
+	});
+
+	test('cold load of a video page autoplays and expands', async ({ page }) => {
+		await page.goto('/video/vacationVid1?tv=1');
+		await expect(page.locator('.tv-player iframe')).toBeVisible();
+		await expect.poll(() =>
+			page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))
+				?.evaluate(() => typeof (window as unknown as { setState?: unknown }).setState)
+		).toBe('function');
+		await ytState(page, 1);
+		await page.clock.runFor(5100);
+		await expanded(page, 'true');
+	});
+});
+
+test.describe('laptop video page', () => {
+	test('is unchanged', async ({ page }) => {
+		await mockVideos(page);
+		await page.goto('/video/vacationVid1');
+		await expect(page.getByRole('link', { name: /Back to Gallery/ })).toBeVisible();
+		await expect(page.getByRole('button', { name: /Play Family Vacation 2023/ })).toBeVisible();
+		await expect(page.locator('iframe')).toHaveCount(0);
+		await expect(page.locator('.tv-video')).toHaveCount(0);
 	});
 });
