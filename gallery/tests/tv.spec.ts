@@ -135,6 +135,26 @@ test.describe('TV home', () => {
 		await expect(page.locator('button.tv-year[data-year="2018"]')).toHaveAttribute('aria-current', 'true');
 	});
 
+	test('focus highlight of a first-column card is not clipped', async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 720 });
+		await page.addStyleTag({
+			content: `.tv-card:focus {
+				outline: 5px solid #FFD54F;
+				outline-offset: 4px;
+				box-shadow: 0 0 0 10px rgba(255,213,79,.35);
+				transform: scale(1.04);
+			}`
+		});
+		const card = page.locator('.tv-card').first();
+		await card.focus();
+		const box = (await card.boundingBox())!;
+		const scroll = (await page.locator('.tv-scroll').boundingBox())!;
+		// outline-offset + outline width + spread, plus the scale
+		const reach = 15;
+		expect(box.x - reach).toBeGreaterThanOrEqual(scroll.x);
+		expect(box.y - reach).toBeGreaterThanOrEqual(scroll.y);
+	});
+
 	test('OK on a card opens the TV video page', async ({ page }) => {
 		const card = page.locator('.tv-card').first();
 		const id = await card.getAttribute('data-id');

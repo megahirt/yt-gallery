@@ -147,7 +147,7 @@
 		font-family: var(--font-heading);
 		font-size: 1.5rem;
 		font-weight: 600;
-		margin: 8px 0 0 8px;
+		margin: 8px 0 0 0;
 		color: var(--color-text-soft);
 	}
 	.tv-site {
@@ -164,14 +164,16 @@
 		flex: 1;
 		min-width: 0;
 		overflow-y: auto;
-		padding: 0 32px 0 8px;
+		/* room for the focus highlight (outline + glow + scale) to show
+		   on the first row and the first and last columns */
+		padding: 20px 32px 0 20px;
 		/* room to bring the last year to the top */
 		padding-bottom: 70vh;
 	}
 	.tv-year-heading {
 		font-family: var(--font-heading);
 		font-size: 2rem;
-		margin: 16px 0 8px 8px;
+		margin: 16px 0 8px 0;
 		color: var(--color-text-soft);
 		scroll-margin-top: 8px;
 	}
