@@ -14,7 +14,7 @@ function playerState(data: unknown): number | null {
 	if (!msg || typeof msg !== 'object') return null;
 	const { event, info } = msg as { event?: string; info?: unknown };
 	if (event === 'onStateChange' && typeof info === 'number') return info;
-	if (event === 'infoDelivery' && info && typeof info === 'object') {
+	if ((event === 'infoDelivery' || event === 'initialDelivery') && info && typeof info === 'object') {
 		const state = (info as { playerState?: unknown }).playerState;
 		if (typeof state === 'number') return state;
 	}

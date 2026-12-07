@@ -6,8 +6,11 @@
 export const FAKE_YT = `<!doctype html>
 <html><body style="margin:0;background:#000">
 <script>
-	window.setState = function (n) {
-		parent.postMessage(JSON.stringify({ event: 'onStateChange', info: n, channel: 'widget' }), '*');
+	// kind: 'onStateChange' (default), 'infoDelivery' or 'initialDelivery', as the real player sends.
+	window.setState = function (n, kind) {
+		kind = kind || 'onStateChange';
+		var info = kind === 'onStateChange' ? n : { playerState: n, currentTime: 0 };
+		parent.postMessage(JSON.stringify({ event: kind, info: info, channel: 'widget' }), '*');
 	};
 </script>
 </body></html>`;

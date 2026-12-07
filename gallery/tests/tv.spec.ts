@@ -262,10 +262,21 @@ test.describe('TV video page', () => {
 		await page.clock.install();
 	});
 
-	async function ytState(page: Page, n: number) {
+	async function ytState(page: Page, n: number, kind?: 'infoDelivery' | 'initialDelivery') {
 		const frame = page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'));
 		if (!frame) throw new Error('no embed frame');
-		await frame.evaluate((s) => (window as unknown as { setState(n: number): void }).setState(s), n);
+		await frame.evaluate(
+			([s, k]) => (window as unknown as { setState(n: number, k?: string): void }).setState(s as number, k as string),
+			[n, kind]
+		);
+	}
+
+	async function playerReady(page: Page) {
+		await expect(page.locator('.tv-player iframe')).toBeVisible();
+		await expect.poll(() =>
+			page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))
+				?.evaluate(() => typeof (window as unknown as { setState?: unknown }).setState)
+		).toBe('function');
 	}
 
 	async function openVideo(page: Page, id = 'vacationVid1') {
@@ -377,20 +388,39 @@ test.describe('TV video page', () => {
 		await expect(page.locator('.tv-card').first()).toBeVisible();
 		await page.locator('.tv-card[data-id="vacationVid1"]').click();
 		await expect(page).toHaveURL(/\/video\/vacationVid1$/);
-		await expect(page.locator('.tv-player iframe')).toBeVisible();
-		await expect.poll(() =>
-			page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))
-				?.evaluate(() => typeof (window as unknown as { setState?: unknown }).setState)
-		).toBe('function');
+		await playerReady(page);
 		await ytState(page, 1);
 		await page.clock.runFor(3000);
 		await page.evaluate(() => history.back());
 		await expect(page.locator('.tv-card').first()).toBeVisible();
 		await page.locator('.tv-card[data-id="birthdayVid2"]').click();
 		await expect(page).toHaveURL(/\/video\/birthdayVid2$/);
-		await expect(page.locator('.tv-player iframe')).toBeVisible();
-		await page.clock.runFor(3000);
+		await playerReady(page);
+		await page.clock.runFor(2100);
 		await expanded(page, 'false');
+		await ytState(page, 1);
+		await page.clock.runFor(4900);
+		await expanded(page, 'false');
+		await page.clock.runFor(200);
+		await expanded(page, 'true');
+	});
+
+	test('a snapshot that says playing starts the timer', async ({ page }) => {
+		await openVideo(page);
+		await ytState(page, 1, 'initialDelivery');
+		await page.clock.runFor(4900);
+		await expanded(page, 'false');
+		await page.clock.runFor(200);
+		await expanded(page, 'true');
+	});
+
+	test('repeated playing messages do not restart the timer', async ({ page }) => {
+		await openVideo(page);
+		await ytState(page, 1, 'infoDelivery');
+		await page.clock.runFor(3000);
+		await ytState(page, 1, 'infoDelivery');
+		await page.clock.runFor(2100);
+		await expanded(page, 'true');
 	});
 
 	test('cold load of a video page autoplays and expands', async ({ page }) => {

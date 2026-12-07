@@ -27,7 +27,7 @@
 		};
 		const unwatch = watchYouTubeState(el, (state) => {
 			if (state === 1) {
-				if (timer === undefined) {
+				if (timer === undefined && !expanded) {
 					timer = setTimeout(() => {
 						timer = undefined;
 						expanded = true;
