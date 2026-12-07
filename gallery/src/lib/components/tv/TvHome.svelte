@@ -1,20 +1,39 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
+	import { getContext, onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { base } from '$app/paths';
 	import type { Video } from '$lib/types';
 	import { SITE_NAME } from '$lib/config';
 	import { groupByYear } from '$lib/tv-groups';
+	import { voiceWords, matchesVoice } from '$lib/voice-search';
 	import TvCard from './TvCard.svelte';
 	import TvYearStrip from './TvYearStrip.svelte';
 
 	type VideoStore = { loading: boolean; error: string };
 
-	// `query` is used by the search task; for now it only narrows nothing.
 	let { videos, query = '' }: { videos: Video[]; query?: string } = $props();
 
 	const store = getContext<VideoStore>('videoStore');
 
-	const groups = $derived(groupByYear(videos));
+	const shown = $derived.by(() => {
+		if (!query.trim()) return videos;
+		const words = voiceWords(query);
+		return videos.filter((v) => matchesVoice(v, words));
+	});
+	const groups = $derived(groupByYear(shown));
 	const columns = 4;
+
+	let hasVoice = $state(false);
+
+	onMount(() => {
+		hasVoice = typeof window.HirtTV?.voiceSearch === 'function';
+		window.__tvVoiceResult = (text: string) => {
+			goto(`${base}/?q=${encodeURIComponent(text)}`);
+		};
+		return () => {
+			delete window.__tvVoiceResult;
+		};
+	});
 
 	let scroller = $state<HTMLElement>();
 	let current = $state<number | null>(null);
@@ -51,6 +70,12 @@
 <div class="tv-home">
 	<header class="tv-top">
 		<span class="tv-site">{SITE_NAME}</span>
+		{#if hasVoice}
+			<button class="tv-voice" type="button" onclick={() => window.HirtTV?.voiceSearch()}>
+				<span aria-hidden="true">🎤</span>
+				<span class="tv-voice-label">Search by voice</span>
+			</button>
+		{/if}
 	</header>
 	<div class="tv-body">
 		{#if store.loading}
@@ -59,9 +84,16 @@
 			<p class="tv-message tv-error">{store.error}</p>
 		{:else if videos.length === 0}
 			<p class="tv-message">No videos found.</p>
+		{:else if query.trim() && shown.length === 0}
+			<div class="tv-message">
+				<h1 class="tv-results">No videos found for “{query}”</h1>
+			</div>
 		{:else}
 			<TvYearStrip years={groups.map((g) => g.year)} {current} onfocusyear={scrollToYear} />
 			<div class="tv-scroll" bind:this={scroller} onscroll={updateCurrent}>
+				{#if query.trim()}
+					<h1 class="tv-results">Results for “{query}”</h1>
+				{/if}
 				{#each groups as group (group.year)}
 					<h2 class="tv-year-heading" id="tv-year-{group.year}">{group.year}</h2>
 					<div class="tv-grid">
@@ -90,6 +122,33 @@
 	.tv-top {
 		padding: 16px 32px 8px;
 		flex-shrink: 0;
+	}
+	.tv-top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.tv-voice {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 8px 20px;
+		font-size: 1.25rem;
+		color: var(--color-text);
+		background: var(--color-surface);
+		border: 2px solid var(--color-border);
+		border-radius: 999px;
+	}
+	.tv-voice:focus {
+		outline: 3px solid var(--color-accent);
+		outline-offset: 2px;
+	}
+	.tv-results {
+		font-family: var(--font-heading);
+		font-size: 1.5rem;
+		font-weight: 600;
+		margin: 8px 0 0 8px;
+		color: var(--color-text-soft);
 	}
 	.tv-site {
 		font-family: var(--font-heading);

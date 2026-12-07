@@ -152,3 +152,81 @@ test.describe('TV home date grouping', () => {
 		await expect(page.locator('#tv-year-2023 + .tv-grid .tv-card[data-id="birthdayVid2"]')).toHaveCount(1);
 	});
 });
+
+test.describe('TV voice search', () => {
+	test.beforeEach(async ({ page }) => {
+		await mockVideos(page);
+	});
+
+	async function openHome(page: Page) {
+		await page.goto('/?tv=1');
+		await expect(page.locator('.tv-card').first()).toBeVisible();
+	}
+
+	async function voice(page: Page, text: string) {
+		await page.evaluate((t) => window.__tvVoiceResult!(t), text);
+	}
+
+	test('no voice button without the app bridge', async ({ page }) => {
+		await openHome(page);
+		await expect(page.getByRole('button', { name: 'Search by voice' })).toHaveCount(0);
+	});
+
+	test('voice button calls the app', async ({ page }) => {
+		await page.addInitScript(() => {
+			window.__calls = 0;
+			window.HirtTV = { voiceSearch: () => window.__calls!++ };
+		});
+		await openHome(page);
+		await page.getByRole('button', { name: 'Search by voice' }).click();
+		expect(await page.evaluate(() => window.__calls)).toBe(1);
+	});
+
+	test('each word matches somewhere', async ({ page }) => {
+		await openHome(page);
+		await voice(page, 'grandma birthday party');
+		await expect(page).toHaveURL(/q=/);
+		await expect(page.getByRole('heading', { name: 'Results for “grandma birthday party”' })).toBeVisible();
+		await expect(page.locator('.tv-card')).toHaveCount(1);
+		await expect(page.locator('.tv-card')).toContainText("Grandma's Birthday Party");
+	});
+
+	test('filler words and punctuation are ignored', async ({ page }) => {
+		await openHome(page);
+		await voice(page, "Grandma's birthday!");
+		await expect(page.getByText('Results for “Grandma\'s birthday!”')).toBeVisible();
+		await expect(page.locator('.tv-card')).toHaveCount(1);
+		await expect(page.locator('.tv-card')).toContainText("Grandma's Birthday Party");
+	});
+
+	test('words can come from different fields', async ({ page }) => {
+		await openHome(page);
+		await voice(page, 'beach vacations');
+		await expect(page.getByText('Results for “beach vacations”')).toBeVisible();
+		await expect(page.locator('.tv-card', { hasText: 'Family Vacation 2023' })).toHaveCount(1);
+	});
+
+	test('all words must match', async ({ page }) => {
+		await openHome(page);
+		await voice(page, 'christmas grandma');
+		await expect(page.getByText('No videos found for “christmas grandma”')).toBeVisible();
+		await expect(page.locator('.tv-card')).toHaveCount(0);
+	});
+
+	test('year strip only lists years with results', async ({ page }) => {
+		await openHome(page);
+		await voice(page, 'christmas');
+		await expect(page.getByText('Results for “christmas”')).toBeVisible();
+		await expect(page.locator('button.tv-year')).toHaveText(['2023']);
+	});
+
+	test('Back clears the search', async ({ page }) => {
+		await openHome(page);
+		await voice(page, 'christmas');
+		await expect(page.getByText('Results for “christmas”')).toBeVisible();
+		await expect(page.locator('.tv-card')).toHaveCount(1);
+		await page.goBack();
+		await expect(page.getByText('Results for')).toHaveCount(0);
+		await expect(page.locator('.tv-card')).toHaveCount(sampleVideos.length);
+	});
+});

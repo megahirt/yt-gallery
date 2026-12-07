@@ -153,7 +153,7 @@
 </svelte:head>
 
 {#if tv.on}
-	<TvHome videos={store.videos} />
+	<TvHome videos={store.videos} query={page.url.searchParams.get('q') ?? ''} />
 {:else}
 <div class="flex h-screen" style="background: var(--color-bg);">
 	<!-- Mobile sidebar backdrop -->
