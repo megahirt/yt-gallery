@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Video } from '$lib/types';
 	import { formatFilmedDate, formatUploadDate } from '$lib/dates';
-	import { watchYouTubeState } from '$lib/youtube-state';
+	import { hideCaptions, watchYouTubeState } from '$lib/youtube-state';
 
 	const EXPAND_AFTER_MS = 5000;
 
@@ -13,7 +13,7 @@
 	const filmed = $derived(video.videoDate ? formatFilmedDate(video.videoDate, 'long') : null);
 	const uploaded = $derived(formatUploadDate(video.uploadDate, 'long'));
 	const src = $derived(
-		`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`
+		`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&enablejsapi=1&cc_load_policy=0&origin=${encodeURIComponent(location.origin)}`
 	);
 
 	// Playing for a while fills the screen; pausing or ending brings the details back.
@@ -27,6 +27,7 @@
 		};
 		const unwatch = watchYouTubeState(el, (state) => {
 			if (state === 1) {
+				hideCaptions(el);
 				if (timer === undefined && !expanded) {
 					timer = setTimeout(() => {
 						timer = undefined;

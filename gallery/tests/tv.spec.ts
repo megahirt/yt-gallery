@@ -416,7 +416,25 @@ test.describe('TV video page', () => {
 		const src = await page.locator('.tv-player iframe').getAttribute('src');
 		expect(src).toMatch(/autoplay=1/);
 		expect(src).toMatch(/enablejsapi=1/);
+		expect(src).toMatch(/cc_load_policy=0/);
 		expect(src).toContain('https://www.youtube-nocookie.com/embed/vacationVid1');
+	});
+
+	test('turns captions off each time playing starts', async ({ page }) => {
+		await openVideo(page);
+		const frame = page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))!;
+		const unloads = () =>
+			frame.evaluate(() =>
+				(window as unknown as { received: { func: string; args: string[] }[] }).received
+					.filter((m) => m.func === 'unloadModule')
+					.map((m) => m.args[0])
+			);
+		expect(await unloads()).toEqual([]);
+		await ytState(page, 1);
+		await expect.poll(unloads).toEqual(['captions', 'cc']);
+		await ytState(page, 2);
+		await ytState(page, 1);
+		await expect.poll(unloads).toEqual(['captions', 'cc', 'captions', 'cc']);
 	});
 
 	test('expands after 5 seconds of playing', async ({ page }) => {
