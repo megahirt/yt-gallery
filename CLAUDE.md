@@ -106,6 +106,7 @@ Uses `uv` for Python (3.14) and `npm` for the gallery.
 
 - **deploy.yml** is the only workflow. It runs daily, on manual trigger, and on push of a `v*` tag. Each run fetches from the YouTube API, builds every site with `npm run build:sites` and deploys `gallery/build-sites/` to GitHub Pages.
 - Scheduled/manual runs build the **newest `v*` tag**, not `main` — gallery code (and the fetch scripts) only go live when a release is tagged. The `github-pages` environment allows `main` and `v*` refs.
+- **Always tag a release on a new commit.** GitHub Pages identifies a deployment by the commit the workflow ran on, and a scheduled run on `main` deploys the newest tag's code under `main`'s commit. A tag placed on a commit that a scheduled run already deployed is silently ignored (the deploy reports success but the old site stays live; this happened to `v1.10`). Add a release commit first, then tag it.
 - If the YouTube fetch fails, the run rebuilds from the data on the live site (`build:sites --from-live`) and then fails, so GitHub sends a failure email (usually an expired OAuth token: `uv run login.py`, then update the `YOUTUBE_TOKEN_JSON` secret).
 - A keepalive step re-enables the workflow on each scheduled run so the schedule isn't disabled after 60 days without repo activity.
 
