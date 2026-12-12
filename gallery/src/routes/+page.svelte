@@ -9,6 +9,8 @@
 	import MemorySlot from '$lib/components/MemorySlot.svelte';
 	import SearchBar from '$lib/components/SearchBar.svelte';
 	import VideoCard from '$lib/components/VideoCard.svelte';
+	import TvHome from '$lib/components/tv/TvHome.svelte';
+	import { tv } from '$lib/tv.svelte';
 
 	type VideoStore = {
 		videos: Video[];
@@ -57,7 +59,7 @@
 	}
 
 	$effect(() => {
-		if (!canSyncUrl) return;
+		if (!canSyncUrl || tv.on) return;
 		searchQuery;
 		selectedCollection;
 		sortBy;
@@ -150,6 +152,9 @@
 	<title>{SITE_NAME}</title>
 </svelte:head>
 
+{#if tv.on}
+	<TvHome videos={store.videos} query={page.url.searchParams.get('q') ?? ''} />
+{:else}
 <div class="flex h-screen" style="background: var(--color-bg);">
 	<!-- Mobile sidebar backdrop -->
 	{#if sidebarOpen}
@@ -269,3 +274,4 @@
 		</div>
 	</div>
 </div>
+{/if}

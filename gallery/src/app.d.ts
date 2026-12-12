@@ -8,6 +8,14 @@ declare global {
 		// interface PageState {}
 		// interface Platform {}
 	}
+
+	interface Window {
+		/** Present only inside the Android TV app. */
+		HirtTV?: { voiceSearch(): void };
+		/** Called by the TV app with the words the user spoke. */
+		__tvVoiceResult?: (text: string) => void;
+		__calls?: number;
+	}
 }
 
 interface ImportMetaEnv {
