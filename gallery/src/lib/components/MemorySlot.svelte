@@ -1,46 +1,13 @@
 <script lang="ts">
 	import type { Video } from '$lib/types';
 	import { base } from '$app/paths';
-	import { formatVideoDate, videoYear } from '$lib/dates';
+	import { buildMemories, memoryMeta } from '$lib/memories';
 
 	let { videos }: { videos: Video[] } = $props();
 
-	type Memory = { video: Video; eyebrow: string };
-
-	function yearsAgoLabel(video: Video, now: Date): string {
-		const years = now.getFullYear() - videoYear(video);
-		if (years <= 0) return 'Earlier this year';
-		return years === 1 ? '1 year ago' : `${years} years ago`;
-	}
-
 	// "On this day" matches come first; the rest follow in a shuffled order
 	// that stays stable until the video list itself changes.
-	const memories = $derived.by<Memory[]>(() => {
-		const now = new Date();
-		const onThisDay: Memory[] = [];
-		const others: Memory[] = [];
-
-		for (const video of videos) {
-			const filmed = video.videoDate ? new Date(video.videoDate) : null;
-			if (
-				filmed &&
-				filmed.getUTCMonth() === now.getMonth() &&
-				filmed.getUTCDate() === now.getDate() &&
-				filmed.getUTCFullYear() < now.getFullYear()
-			) {
-				onThisDay.push({ video, eyebrow: `On this day · ${yearsAgoLabel(video, now)}` });
-			} else {
-				others.push({ video, eyebrow: `Remember this? · ${yearsAgoLabel(video, now)}` });
-			}
-		}
-
-		for (let i = others.length - 1; i > 0; i--) {
-			const j = Math.floor(Math.random() * (i + 1));
-			[others[i], others[j]] = [others[j], others[i]];
-		}
-
-		return [...onThisDay, ...others];
-	});
+	const memories = $derived(buildMemories(videos));
 
 	let pick = $state(0);
 
@@ -48,12 +15,7 @@
 	const thumbnail = $derived(
 		memory ? (memory.video.thumbnails.standard ?? memory.video.thumbnails.high) : null
 	);
-	const meta = $derived.by<string>(() => {
-		if (!memory) return '';
-		const v = memory.video;
-		const date = formatVideoDate(v);
-		return v.playlists.length > 0 ? `${date} · ${v.playlists[0].title}` : date;
-	});
+	const meta = $derived(memory ? memoryMeta(memory.video) : '');
 </script>
 
 {#if memory}

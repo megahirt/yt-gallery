@@ -8,6 +8,7 @@
 	import { voiceWords, matchesVoice } from '$lib/voice-search';
 	import TvCard from './TvCard.svelte';
 	import TvYearStrip from './TvYearStrip.svelte';
+	import TvMemory from './TvMemory.svelte';
 
 	type VideoStore = { loading: boolean; error: string };
 
@@ -45,6 +46,12 @@
 	}
 
 	function scrollToYear(year: number) {
+		// The newest year goes back to the very top, so "Remember this?" shows.
+		if (scroller && year === groups[0]?.year) {
+			scroller.scrollTo({ top: 0 });
+			current = year;
+			return;
+		}
 		const offset = headingOffset(year);
 		if (offset === null || !scroller) return;
 		scroller.scrollTo({ top: scroller.scrollTop + offset - 8 });
@@ -70,12 +77,6 @@
 <div class="tv-home">
 	<header class="tv-top">
 		<span class="tv-site">{SITE_NAME}</span>
-		{#if hasVoice}
-			<button class="tv-voice" type="button" onclick={() => window.HirtTV?.voiceSearch()}>
-				<span aria-hidden="true">🎤</span>
-				<span class="tv-voice-label">Search by voice</span>
-			</button>
-		{/if}
 	</header>
 	<div class="tv-body">
 		{#if store.loading}
@@ -89,10 +90,17 @@
 				<h1 class="tv-results">No videos found for “{query}”</h1>
 			</div>
 		{:else}
-			<TvYearStrip years={groups.map((g) => g.year)} {current} onfocusyear={scrollToYear} />
+			<TvYearStrip
+				years={groups.map((g) => g.year)}
+				{current}
+				onfocusyear={scrollToYear}
+				onsearch={hasVoice ? () => window.HirtTV?.voiceSearch() : undefined}
+			/>
 			<div class="tv-scroll" bind:this={scroller} onscroll={updateCurrent}>
 				{#if query.trim()}
 					<h1 class="tv-results">Results for “{query}”</h1>
+				{:else}
+					<TvMemory {videos} left="button.tv-year" />
 				{/if}
 				{#each groups as group (group.year)}
 					<h2 class="tv-year-heading" id="tv-year-{group.year}">{group.year}</h2>
@@ -122,24 +130,6 @@
 	.tv-top {
 		padding: 16px 32px 8px;
 		flex-shrink: 0;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-	.tv-voice {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		padding: 8px 20px;
-		font-size: 1.25rem;
-		color: var(--color-text);
-		background: var(--color-surface);
-		border: 2px solid var(--color-border);
-		border-radius: 999px;
-	}
-	.tv-voice:focus {
-		outline: 3px solid var(--color-accent);
-		outline-offset: 2px;
 	}
 	.tv-results {
 		font-family: var(--font-heading);
