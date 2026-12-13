@@ -230,6 +230,78 @@ test.describe('TV home', () => {
 	});
 });
 
+test.describe('TV remember this', () => {
+	test.beforeEach(async ({ page }) => {
+		await mockVideos(page, manyYears);
+		await page.goto('/?tv=1');
+		await expect(page.locator('.tv-card').first()).toBeVisible();
+	});
+
+	const memory = (page: Page) => page.getByRole('region', { name: 'Featured memory' });
+
+	test('shows a memory above the first year', async ({ page }) => {
+		await expect(memory(page)).toBeVisible();
+		await expect(memory(page)).toContainText(/Remember this\?|On this day/);
+		const memTop = await memory(page).evaluate((el) => el.getBoundingClientRect().top);
+		const yearTop = await page.locator('h2.tv-year-heading').first().evaluate((el) => el.getBoundingClientRect().top);
+		expect(memTop).toBeLessThan(yearTop);
+	});
+
+	test('OK on the memory opens its video', async ({ page }) => {
+		const main = memory(page).locator('.tv-memory-main');
+		const id = await main.getAttribute('data-id');
+		await main.focus();
+		await page.keyboard.press('Enter');
+		await expect(page).toHaveURL(new RegExp(`/video/${id}$`));
+	});
+
+	test('Left from the memory goes to the year strip', async ({ page }) => {
+		await expect(memory(page).locator('.tv-memory-main')).toHaveAttribute('data-tv-left', 'button.tv-year');
+	});
+
+	test('stays the same until Another memory is pressed', async ({ page }) => {
+		const main = memory(page).locator('.tv-memory-main');
+		const first = await main.getAttribute('data-id');
+		await page.reload();
+		await expect(main).toHaveAttribute('data-id', first!);
+		await memory(page).getByRole('button', { name: 'Another memory' }).click();
+		await expect(main).not.toHaveAttribute('data-id', first!);
+		const second = await main.getAttribute('data-id');
+		await page.reload();
+		await expect(main).toHaveAttribute('data-id', second!);
+	});
+
+	test('focusing the newest year scrolls back up to the memory', async ({ page }) => {
+		await page.locator('button.tv-year[data-year="2020"]').focus();
+		await expect.poll(() => page.locator('.tv-scroll').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+		await page.locator('button.tv-year[data-year="2024"]').focus();
+		await expect.poll(() => page.locator('.tv-scroll').evaluate((el) => el.scrollTop)).toBe(0);
+		await expect(memory(page)).toBeInViewport();
+	});
+
+	test('is hidden while searching', async ({ page }) => {
+		await page.goto('/?q=v2022');
+		await expect(page.getByRole('heading', { name: /Results for/ })).toBeVisible();
+		await expect(memory(page)).toHaveCount(0);
+	});
+});
+
+test.describe('TV search button', () => {
+	test('sits at the top of the year strip', async ({ page }) => {
+		await page.addInitScript(() => {
+			window.HirtTV = { voiceSearch: () => {} };
+		});
+		await mockVideos(page, manyYears);
+		await page.goto('/?tv=1');
+		await expect(page.locator('.tv-card').first()).toBeVisible();
+		const first = page.locator('nav.tv-strip > button').first();
+		await expect(first).toHaveText('Search');
+		const searchBottom = await first.evaluate((el) => el.getBoundingClientRect().bottom);
+		const yearTop = await page.locator('button.tv-year').first().evaluate((el) => el.getBoundingClientRect().top);
+		expect(searchBottom).toBeLessThanOrEqual(yearTop);
+	});
+});
+
 test.describe('TV home date grouping', () => {
 	test('video without videoDate sits in its upload year', async ({ page }) => {
 		await mockVideos(page);
@@ -256,7 +328,7 @@ test.describe('TV voice search', () => {
 
 	test('no voice button without the app bridge', async ({ page }) => {
 		await openHome(page);
-		await expect(page.getByRole('button', { name: 'Search by voice' })).toHaveCount(0);
+		await expect(page.getByRole('button', { name: 'Search', exact: true })).toHaveCount(0);
 	});
 
 	test('voice button calls the app', async ({ page }) => {
@@ -265,7 +337,7 @@ test.describe('TV voice search', () => {
 			window.HirtTV = { voiceSearch: () => window.__calls!++ };
 		});
 		await openHome(page);
-		await page.getByRole('button', { name: 'Search by voice' }).click();
+		await page.getByRole('button', { name: 'Search', exact: true }).click();
 		expect(await page.evaluate(() => window.__calls)).toBe(1);
 	});
 
