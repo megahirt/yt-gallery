@@ -70,3 +70,22 @@ export function watchYouTubeState(
 		clearTimeout(timer);
 	};
 }
+
+/** Send an iframe API command (e.g. `unloadModule`) to a YouTube embed. */
+export function sendYouTubeCommand(frame: HTMLIFrameElement, func: string, args: unknown[] = []): void {
+	frame.contentWindow?.postMessage(
+		JSON.stringify({ event: 'command', func, args, id: 'page', channel: 'widget' }),
+		'*'
+	);
+}
+
+/**
+ * Turn captions off. `cc_load_policy=0` in the embed URL is only a hint, and
+ * the player can still switch captions on (the viewer's YouTube or device
+ * caption setting, or a video that defaults to them), so unload the
+ * captions module whenever playback starts.
+ */
+export function hideCaptions(frame: HTMLIFrameElement): void {
+	sendYouTubeCommand(frame, 'unloadModule', ['captions']);
+	sendYouTubeCommand(frame, 'unloadModule', ['cc']);
+}
