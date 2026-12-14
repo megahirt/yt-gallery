@@ -240,8 +240,9 @@ def ask_model(prompt, frames):
 # One video, and the report
 # ---------------------------------------------------------------------------
 
-def analyze(video, vocabulary):
-    path = MEDIA_DIR / f"{video['id']}.mp4"
+def analyze(video, vocabulary, path=None, frame_name=None):
+    """Analyse one video. `path` and `frame_name` default to its YouTube copy."""
+    path = path or MEDIA_DIR / f"{video['id']}.mp4"
     started = time.time()
     with tempfile.TemporaryDirectory() as work:
         duration = probe_duration(path)
@@ -258,14 +259,14 @@ def analyze(video, vocabulary):
             # The reply was cut off or malformed; one more try usually fixes it.
             reply = ask_model(prompt, frames)
         # Keep one frame per video for the review page.
-        thumb = PROPOSALS_DIR / "frames" / f"{video['id']}.jpg"
+        thumb = PROPOSALS_DIR / "frames" / f"{frame_name or video['id']}.jpg"
         thumb.parent.mkdir(parents=True, exist_ok=True)
         thumb.write_bytes(frames[len(frames) // 2].read_bytes())
 
     data = parse_reply(reply)
     tags, rejected = clean_tags(data.get("tags"), vocabulary)
     return {
-        "id": video["id"],
+        "id": video.get("id", ""),
         "title": video.get("title", ""),
         "site": video.get("site", ""),
         "model": MODEL,

@@ -6,7 +6,7 @@ Tidies up after videos that were deleted from YouTube.
     uv run prune_deleted.py --apply
 
 Nothing is thrown away. Catalog entries of deleted videos (catalog.json,
-review.json, file_names.json, pending_youtube.json) move to
+review.json, file_names.json, file_sizes.json, pending_youtube.json) move to
 catalog/deleted.json, and their local download, proposal and frame move into
 `deleted/` folders. The download may be the last copy of a video, so it is
 kept until you remove it yourself.
@@ -27,7 +27,8 @@ from make_simple_video_list import CATALOG_FILE
 HERE = Path(__file__).parent
 VIDEOS_FULL_FILE = HERE / "videos_full.json"
 CATALOG_DIR = CATALOG_FILE.parent
-CATALOG_FILES = ["catalog.json", "review.json", "file_names.json", "pending_youtube.json"]
+CATALOG_FILES = ["catalog.json", "review.json", "file_names.json", "file_sizes.json",
+                 "pending_youtube.json"]
 DELETED_FILE = CATALOG_DIR / "deleted.json"
 # Local files per video: (folder, file pattern).
 LOCAL_FILES = [

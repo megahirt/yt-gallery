@@ -30,6 +30,12 @@ uv run download_media.py         # 360p copy of every video → media/ (gitignor
 uv run analyze_media.py --all    # Local AI proposals (Ollama + whisper.cpp) → proposals/ + proposals/index.html; tag list is catalog/tag_vocabulary.md (private)
 uv run review.py                 # Local review page (127.0.0.1:8765) for the proposals; saves to catalog/ (review.json, catalog.json, pending_youtube.json)
 uv run prune_deleted.py          # After deleting videos on YouTube (fetch first): moves their catalog entries to catalog/deleted.json and local files to deleted/ folders; --apply to do it
+uv run export_file_names.py      # Original file names and sizes from YouTube → catalog/file_names.json, file_sizes.json
+uv run match_local_files.py --root <family folder>  # Match the family video folders (OneDrive) to YouTube; stat only; writes catalog/local_files.json, rename_plan.csv, local_match_report.md
+uv run rename_local_files.py     # Add [YouTube ID] to matched file names; --apply, --undo, --plan <csv> (logged in catalog/rename_log.csv)
+uv run plan_local_names.py --since 2022  # Picture-check folder files against YouTube and propose "YYYY-MM-DD Title [ID]" names → catalog/name_plan.csv (reads files, so OneDrive downloads them)
+uv run find_gaps.py              # Pair unmatched folder files with YouTube videos by length (to the second) and title → catalog/gap_report.md; lengths cached in catalog/local_durations.json; --probe reads them from the files (evict.swift frees each one again)
+uv run download_originals.py     # Best-quality copies of family videos missing from the folders → <family folder>/<year>/downloaded/ (--to-originals: fetch/originals/<year>/, gitignored)
 uv run pytest tests/             # Unit tests (mock all Google APIs)
 ```
 

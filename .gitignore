@@ -39,3 +39,5 @@ fetch/media/
 fetch/media_download.log
 fetch/models/
 fetch/proposals/
+fetch/originals/
+fetch/originals_download.log
