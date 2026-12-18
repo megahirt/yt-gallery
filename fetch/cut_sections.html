@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cut sections</title>
+<style>
+  body { font: 15px/1.4 -apple-system, system-ui, sans-serif; margin: 0; display: flex; height: 100vh; color: #222; }
+  nav { width: 260px; border-right: 1px solid #ddd; overflow: auto; background: #f7f7f5; }
+  nav button { display: block; width: 100%; text-align: left; padding: 10px 14px; border: 0; border-bottom: 1px solid #e4e4e0; background: none; font: inherit; cursor: pointer; }
+  nav button.on { background: #fff; font-weight: 600; }
+  nav small { display: block; color: #777; font-weight: normal; }
+  main { flex: 1; overflow: auto; padding: 16px 24px; }
+  video { width: 100%; max-width: 860px; background: #000; display: block; }
+  .bar { position: relative; height: 28px; max-width: 860px; background: #eee; margin: 8px 0; cursor: pointer; border-radius: 4px; }
+  .bar .tick { position: absolute; top: 0; bottom: 0; width: 1px; background: #999; }
+  .bar .cut { position: absolute; top: 0; bottom: 0; background: rgba(210, 40, 40, .55); }
+  .bar .pending { position: absolute; top: 0; bottom: 0; background: rgba(230, 140, 0, .45); }
+  .bar .head { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #000; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; max-width: 860px; }
+  button.b { font: inherit; padding: 6px 12px; border: 1px solid #bbb; border-radius: 6px; background: #fff; cursor: pointer; }
+  button.b.primary { background: #c62828; color: #fff; border-color: #c62828; }
+  button.b.save { background: #1b5e20; color: #fff; border-color: #1b5e20; }
+  .clips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 860px; }
+  .clips button { font: 13px ui-monospace, monospace; padding: 3px 6px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
+  .clips button.incut { background: #f3c0c0; }
+  table { border-collapse: collapse; margin: 6px 0; }
+  td { padding: 3px 10px 3px 0; font-variant-numeric: tabular-nums; }
+  .time { font: 20px ui-monospace, monospace; }
+  .help { color: #666; font-size: 13px; max-width: 860px; }
+  #status { color: #1b5e20; }
+</style>
+</head>
+<body>
+<nav id="list"></nav>
+<main>
+  <h2 id="title"></h2>
+  <video id="v" controls preload="auto"></video>
+  <div class="bar" id="bar"></div>
+  <div class="row">
+    <span class="time" id="now">0:00</span>
+    <button class="b" data-skip="-10">−10s</button>
+    <button class="b" data-skip="-1">−1s</button>
+    <button class="b" data-skip="1">+1s</button>
+    <button class="b" data-skip="10">+10s</button>
+    <button class="b primary" id="mark">Start cut here</button>
+    <button class="b" id="toclip">Snap to nearest clip change</button>
+  </div>
+  <h3>Sections to cut</h3>
+  <table id="cuts"></table>
+  <div class="row">
+    <label><input type="checkbox" id="done"> Finished checking this video</label>
+    <button class="b save" id="save">Save</button>
+    <span id="status"></span>
+  </div>
+  <h3>Clip changes <small class="help">(click to jump)</small></h3>
+  <div class="clips" id="clips"></div>
+  <p class="help">Keys: space play/pause, ← → 1 s, shift+← → 10 s, , . one frame, M start/end cut.
+    A cut that starts or ends at a clip change makes a clean edit; "Snap" moves the playhead to the nearest one.
+    Cuts are saved for the original file, then <code>uv run cut_sections.py --apply</code> makes the copies.</p>
+</main>
+<script>
+const v = document.getElementById('v');
+let videos = [], cur = null, pending = null, dirty = false;
+
+const fmt = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return `${m}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
+const status = t => document.getElementById('status').textContent = t;
+
+async function load() {
+  videos = await (await fetch('/api/data')).json();
+  show(videos[0]);
+}
+
+function list() {
+  const nav = document.getElementById('list');
+  nav.innerHTML = '';
+  for (const x of videos) {
+    const b = document.createElement('button');
+    b.className = x === cur ? 'on' : '';
+    b.innerHTML = `${x.path.split('/').pop()}<small>${fmt(x.duration)} · ${x.cuts.length} cut(s)${x.done ? ' · ✓ checked' : ''}</small>`;
+    b.onclick = () => { if (dirty && !confirm('Leave without saving?')) return; show(x); };
+    nav.append(b);
+  }
+}
+
+function show(x) {
+  cur = x; pending = null; dirty = false;
+  document.getElementById('title').textContent = x.path;
+  document.getElementById('done').checked = x.done;
+  v.src = `/video/${x.key}.mp4`;
+  const clips = document.getElementById('clips');
+  clips.innerHTML = '';
+  for (const t of [0, ...x.scenes]) {
+    const b = document.createElement('button');
+    b.textContent = fmt(t); b.dataset.t = t;
+    b.onclick = () => { v.currentTime = t; };
+    clips.append(b);
+  }
+  status(''); draw(); list();
+}
+
+function draw() {
+  const bar = document.getElementById('bar'), d = cur.duration;
+  bar.innerHTML = '';
+  for (const t of cur.scenes) { const e = document.createElement('div'); e.className = 'tick'; e.style.left = `${t / d * 100}%`; bar.append(e); }
+  for (const [a, b] of cur.cuts) { const e = document.createElement('div'); e.className = 'cut'; e.style.left = `${a / d * 100}%`; e.style.width = `${(b - a) / d * 100}%`; bar.append(e); }
+  if (pending !== null) { const a = Math.min(pending, v.currentTime), b = Math.max(pending, v.currentTime); const e = document.createElement('div'); e.className = 'pending'; e.style.left = `${a / d * 100}%`; e.style.width = `${(b - a) / d * 100}%`; bar.append(e); }
+  const h = document.createElement('div'); h.className = 'head'; h.style.left = `${v.currentTime / d * 100}%`; bar.append(h);
+  document.getElementById('now').textContent = fmt(v.currentTime);
+  document.getElementById('mark').textContent = pending === null ? 'Start cut here' : `End cut here (started ${fmt(pending)})`;
+  const t = document.getElementById('cuts');
+  t.innerHTML = cur.cuts.length ? '' : '<tr><td>None yet.</td></tr>';
+  cur.cuts.forEach(([a, b], i) => {
+    const r = t.insertRow();
+    r.innerHTML = `<td>${fmt(a)} – ${fmt(b)}</td><td>${(b - a).toFixed(1)} s</td>`;
+    for (const [label, fn] of [['Play from start', () => { v.currentTime = Math.max(0, a - 2); v.play(); }],
+                               ['Play the end', () => { v.currentTime = Math.max(0, b - 2); v.play(); }],
+                               ['Remove', () => { cur.cuts.splice(i, 1); dirty = true; status('Not saved'); draw(); }]]) {
+      const c = r.insertCell(), btn = document.createElement('button');
+      btn.className = 'b'; btn.textContent = label; btn.onclick = fn; c.append(btn);
+    }
+  });
+  for (const b of document.querySelectorAll('#clips button')) {
+    const s = +b.dataset.t; b.className = cur.cuts.some(([a, e]) => s >= a && s < e) ? 'incut' : '';
+  }
+}
+
+function mark() {
+  const t = +v.currentTime.toFixed(2);
+  if (pending === null) { pending = t; }
+  else {
+    const [a, b] = [Math.min(pending, t), Math.max(pending, t)];
+    if (b - a > 0.05) cur.cuts.push([a, b]);
+    cur.cuts.sort((x, y) => x[0] - y[0]);
+    pending = null; dirty = true; status('Not saved');
+  }
+  draw();
+}
+
+function snap() {
+  const pts = [0, ...cur.scenes, cur.duration];
+  v.currentTime = pts.reduce((best, p) => Math.abs(p - v.currentTime) < Math.abs(best - v.currentTime) ? p : best, 0);
+}
+
+async function save() {
+  const done = document.getElementById('done').checked;
+  if (pending !== null) { alert('Finish the cut you started (press "End cut here") first.'); return; }
+  const r = await fetch('/api/save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key: cur.key, cuts: cur.cuts, done }) });
+  if (!r.ok) { status('Save failed'); return; }
+  cur.done = done; dirty = false; status('Saved'); list();
+}
+
+document.getElementById('bar').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); v.currentTime = (e.clientX - r.left) / r.width * cur.duration; };
+document.getElementById('mark').onclick = mark;
+document.getElementById('toclip').onclick = snap;
+document.getElementById('save').onclick = save;
+document.getElementById('done').onchange = () => { dirty = true; status('Not saved'); };
+for (const b of document.querySelectorAll('[data-skip]')) b.onclick = () => { v.currentTime += +b.dataset.skip; };
+v.ontimeupdate = draw; v.onseeked = draw;
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const step = e.shiftKey ? 10 : 1;
+  if (e.key === ' ') { e.preventDefault(); v.paused ? v.play() : v.pause(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); v.currentTime -= step; }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); v.currentTime += step; }
+  else if (e.key === ',') { v.pause(); v.currentTime -= 1 / 30; }
+  else if (e.key === '.') { v.pause(); v.currentTime += 1 / 30; }
+  else if (e.key === 'm' || e.key === 'M') mark();
+});
+window.onbeforeunload = () => dirty ? true : undefined;
+load();
+</script>
+</body>
+</html>

@@ -38,6 +38,7 @@ uv run find_gaps.py              # Pair unmatched folder files with YouTube vide
 uv run decide_uploads.py         # Local page (127.0.0.1:8766) to choose which folder-only files go to YouTube: thumbnails from Quick Look/OneDrive (no downloads), duplicate suggestions; saves catalog/upload_decisions.json
 uv run prepare_uploads.py        # Batch folders of links (15 each, YouTube Studio's limit) to the files chosen for upload → ~/Desktop/to-upload/; --download brings them down from OneDrive first
 uv run set_upload_details.py     # After each Studio batch (fetch, export_file_names, match_local_files first): tidy title, recording date (file name, holidays, file date unless it is a DVD export day, else year only) and unlisted for the new uploads; --apply; --fix-dates redoes dates after a rule change; dates kept in catalog/upload_dates.csv
+uv run cut_sections.py "<file>" ...  # Local page (127.0.0.1:8767) to mark sections to leave out of a folder video (e.g. one YouTube removed); --apply makes edited MP4 copies in ~/Desktop/to-upload/edited/ (originals untouched; marks in catalog/cuts.json)
 uv run download_originals.py     # Best-quality copies of family videos missing from the folders → <family folder>/<year>/downloaded/ (--to-originals: fetch/originals/<year>/, gitignored)
 uv run pytest tests/             # Unit tests (mock all Google APIs)
 ```
