@@ -463,7 +463,7 @@ test.describe('TV video page', () => {
 
 	async function expand(page: Page) {
 		await ytState(page, 1);
-		await page.clock.runFor(5100);
+		await page.clock.runFor(2100);
 		await expanded(page, 'true');
 	}
 
@@ -509,11 +509,11 @@ test.describe('TV video page', () => {
 		await expect.poll(unloads).toEqual(['captions', 'cc', 'captions', 'cc']);
 	});
 
-	test('expands after 5 seconds of playing', async ({ page }) => {
+	test('expands after 2 seconds of playing', async ({ page }) => {
 		await openVideo(page);
 		await expanded(page, 'false');
 		await ytState(page, 1);
-		await page.clock.runFor(4900);
+		await page.clock.runFor(1900);
 		await expanded(page, 'false');
 		await page.clock.runFor(200);
 		await expanded(page, 'true');
@@ -527,13 +527,13 @@ test.describe('TV video page', () => {
 		await expect(page.getByRole('heading', { name: 'Family Vacation 2023' })).toBeVisible();
 	});
 
-	test('play again expands after another 5 s', async ({ page }) => {
+	test('play again expands after another 2 s', async ({ page }) => {
 		await openVideo(page);
 		await expand(page);
 		await ytState(page, 2);
 		await expanded(page, 'false');
 		await ytState(page, 1);
-		await page.clock.runFor(4900);
+		await page.clock.runFor(1900);
 		await expanded(page, 'false');
 		await page.clock.runFor(200);
 		await expanded(page, 'true');
@@ -542,12 +542,12 @@ test.describe('TV video page', () => {
 	test('pausing during the wait restarts the timer', async ({ page }) => {
 		await openVideo(page);
 		await ytState(page, 1);
-		await page.clock.runFor(3000);
+		await page.clock.runFor(1500);
 		await ytState(page, 2);
 		await ytState(page, 1);
-		await page.clock.runFor(3000);
+		await page.clock.runFor(1500);
 		await expanded(page, 'false');
-		await page.clock.runFor(2100);
+		await page.clock.runFor(600);
 		await expanded(page, 'true');
 	});
 
@@ -583,7 +583,7 @@ test.describe('TV video page', () => {
 		await page.clock.runFor(2100);
 		await expanded(page, 'false');
 		await ytState(page, 1);
-		await page.clock.runFor(4900);
+		await page.clock.runFor(1900);
 		await expanded(page, 'false');
 		await page.clock.runFor(200);
 		await expanded(page, 'true');
@@ -592,7 +592,7 @@ test.describe('TV video page', () => {
 	test('a snapshot that says playing starts the timer', async ({ page }) => {
 		await openVideo(page);
 		await ytState(page, 1, 'initialDelivery');
-		await page.clock.runFor(4900);
+		await page.clock.runFor(1900);
 		await expanded(page, 'false');
 		await page.clock.runFor(200);
 		await expanded(page, 'true');
@@ -615,8 +615,87 @@ test.describe('TV video page', () => {
 				?.evaluate(() => typeof (window as unknown as { setState?: unknown }).setState)
 		).toBe('function');
 		await ytState(page, 1);
-		await page.clock.runFor(5100);
+		await page.clock.runFor(2100);
 		await expanded(page, 'true');
+	});
+
+	async function ytTime(page: Page, t: number, d: number) {
+		const frame = page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))!;
+		await frame.evaluate(
+			([a, b]) => (window as unknown as { setTime(t: number, d: number): void }).setTime(a, b),
+			[t, d]
+		);
+	}
+
+	const cover = (page: Page) => page.locator('.tv-cover');
+	const progress = (page: Page) => page.locator('.tv-progress');
+
+	test("turns off YouTube's controls, logo, cards and related videos", async ({ page }) => {
+		await openVideo(page);
+		const src = (await page.locator('.tv-player iframe').getAttribute('src'))!;
+		for (const param of ['controls=0', 'disablekb=1', 'fs=0', 'rel=0', 'iv_load_policy=3']) {
+			expect(src).toContain(param);
+		}
+	});
+
+	test('covers the player until it plays, while paused and at the end', async ({ page }) => {
+		await openVideo(page);
+		await expect(cover(page)).toHaveAttribute('data-state', '-1');
+		await expect(page.locator('.tv-cover-thumb')).toHaveAttribute('src', /vacationVid1\/sddefault\.jpg/);
+		await ytState(page, 1);
+		await expect(page.locator('.tv-cover-thumb')).toHaveCount(0);
+		await expect(page.locator('.tv-cover-icon')).toHaveCount(0);
+		await ytState(page, 2);
+		await expect(cover(page)).toHaveAttribute('data-state', '2');
+		await expect(page.locator('.tv-cover-icon')).toBeVisible();
+		await ytState(page, 0);
+		await expect(page.locator('.tv-cover-thumb')).toBeVisible();
+	});
+
+	test('shows progress, and the time after playing starts or a skip', async ({ page }) => {
+		await openVideo(page);
+		await ytState(page, 1);
+		await ytTime(page, 30, 120);
+		await expect(page.locator('.tv-progress-now')).toHaveText('0:30');
+		await expect(page.locator('.tv-progress-total')).toHaveText('2:00');
+		await expect(progress(page)).toHaveAttribute('data-show-time', 'true');
+		await page.clock.runFor(4500);
+		await expect(progress(page)).toHaveAttribute('data-show-time', 'false');
+		await expect(page.locator('.tv-progress-track')).toBeVisible();
+		const fill = await page.locator('.tv-progress-fill').evaluate((el) => parseFloat(el.style.width));
+		expect(fill).toBeGreaterThan(25);
+		expect(fill).toBeLessThan(35);
+		// The remote skips: the player reports a position far from the expected one.
+		await ytTime(page, 90, 120);
+		await expect(progress(page)).toHaveAttribute('data-show-time', 'true');
+		await expect(page.locator('.tv-progress-now')).toHaveText('1:30');
+		await page.clock.runFor(4500);
+		await expect(progress(page)).toHaveAttribute('data-show-time', 'false');
+		await ytState(page, 2);
+		await expect(progress(page)).toHaveAttribute('data-show-time', 'true');
+	});
+
+	test('uses the listed length before the player reports one', async ({ page }) => {
+		await mockVideos(page, sampleVideos.map((v) => ({ ...v, duration: '3:45' })));
+		await openVideo(page);
+		await expect(page.locator('.tv-progress-total')).toHaveText('3:45');
+	});
+
+	test('clicking the player plays and pauses it', async ({ page }) => {
+		await openVideo(page);
+		const frame = page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))!;
+		const commands = () =>
+			frame.evaluate(() =>
+				(window as unknown as { received: { func: string }[] }).received
+					.map((m) => m.func)
+					.filter((f) => f === 'playVideo' || f === 'pauseVideo')
+			);
+		await ytState(page, 1);
+		await cover(page).click();
+		await expect.poll(commands).toEqual(['pauseVideo']);
+		await ytState(page, 2);
+		await cover(page).click();
+		await expect.poll(commands).toEqual(['pauseVideo', 'playVideo']);
 	});
 });
 

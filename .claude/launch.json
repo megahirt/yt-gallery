@@ -2,6 +2,17 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "gallery",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "gallery",
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
       "name": "gallery-sample",
       "runtimeExecutable": "npm",
       "runtimeArgs": [

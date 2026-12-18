@@ -2,7 +2,13 @@ const ORIGINS = ['https://www.youtube.com', 'https://www.youtube-nocookie.com'];
 const RETRY_MS = 500;
 const MAX_TRIES = 20;
 
-function playerState(data: unknown): number | null {
+interface PlayerInfo {
+	state: number | null;
+	time: number | null;
+	duration: number | null;
+}
+
+function playerInfo(data: unknown): PlayerInfo | null {
 	let msg: unknown = data;
 	if (typeof data === 'string') {
 		try {
@@ -13,22 +19,28 @@ function playerState(data: unknown): number | null {
 	}
 	if (!msg || typeof msg !== 'object') return null;
 	const { event, info } = msg as { event?: string; info?: unknown };
-	if (event === 'onStateChange' && typeof info === 'number') return info;
+	if (event === 'onStateChange' && typeof info === 'number') return { state: info, time: null, duration: null };
 	if ((event === 'infoDelivery' || event === 'initialDelivery') && info && typeof info === 'object') {
-		const state = (info as { playerState?: unknown }).playerState;
-		if (typeof state === 'number') return state;
+		const { playerState, currentTime, duration } = info as Record<string, unknown>;
+		return {
+			state: typeof playerState === 'number' ? playerState : null,
+			time: typeof currentTime === 'number' ? currentTime : null,
+			duration: typeof duration === 'number' && duration > 0 ? duration : null
+		};
 	}
 	return null;
 }
 
 /**
  * Report the player state (1 playing, 2 paused, 0 ended, 3 buffering) of a
- * YouTube embed. Only messages from this frame are used. Returns an
- * unsubscribe function.
+ * YouTube embed, and, when `onTime` is given, its position and length in
+ * seconds as the player reports them. Only messages from this frame are
+ * used. Returns an unsubscribe function.
  */
 export function watchYouTubeState(
 	frame: HTMLIFrameElement,
-	onState: (state: number) => void
+	onState: (state: number) => void,
+	onTime?: (time: number | null, duration: number | null) => void
 ): () => void {
 	let heard = false;
 	let tries = 0;
@@ -37,8 +49,10 @@ export function watchYouTubeState(
 	function onMessage(e: MessageEvent) {
 		if (e.source !== frame.contentWindow || !ORIGINS.includes(e.origin)) return;
 		heard = true;
-		const state = playerState(e.data);
-		if (state !== null) onState(state);
+		const info = playerInfo(e.data);
+		if (!info) return;
+		if (onTime && (info.time !== null || info.duration !== null)) onTime(info.time, info.duration);
+		if (info.state !== null) onState(info.state);
 	}
 
 	// Ask the embed to start sending events; retry until it answers.

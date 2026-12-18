@@ -17,5 +17,9 @@ export const FAKE_YT = `<!doctype html>
 		var info = kind === 'onStateChange' ? n : { playerState: n, currentTime: 0 };
 		parent.postMessage(JSON.stringify({ event: kind, info: info, channel: 'widget' }), '*');
 	};
+	// An infoDelivery with the position and length, as the real player sends while playing.
+	window.setTime = function (t, d) {
+		parent.postMessage(JSON.stringify({ event: 'infoDelivery', info: { currentTime: t, duration: d }, channel: 'widget' }), '*');
+	};
 </script>
 </body></html>`;
