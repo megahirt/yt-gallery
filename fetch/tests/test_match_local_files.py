@@ -93,3 +93,17 @@ class TestSiteOf:
         assert ml.site_of(video, {ID_A: {"site": "other"}}) == "other"
         assert ml.site_of(video, {}) == "work"
         assert ml.site_of({"id": ID_A, "snippet": {}}, {}) == "family"
+
+
+def test_size_tie_between_copies_goes_by_name():
+    files = {"2009/a/clip.wmv": 100, "2009/b/clip copy.wmv": 100}
+    videos = {"aaaaaaaaaaa": {"title": "clip", "uploadYear": 2026}}
+    matches = ml.match_files(files, videos, {"aaaaaaaaaaa": 100}, {})
+    assert matches["2009/a/clip.wmv"] == ("aaaaaaaaaaa", "size", 1.0)
+
+
+def test_identical_copies_with_one_name_still_count_as_size():
+    files = {"2009 DVD/x/clip.wmv": 100, "2009/clip.wmv": 100}
+    videos = {"aaaaaaaaaaa": {"title": "clip", "uploadYear": 2026}}
+    matches = ml.match_files(files, videos, {"aaaaaaaaaaa": 100}, {})
+    assert list(matches.values()) == [("aaaaaaaaaaa", "size", 1.0)]

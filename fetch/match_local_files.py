@@ -138,8 +138,13 @@ def match_files(files, videos, sizes, names):
             by_size[size].append(path)
             by_name[normalise(stem(path.rsplit("/", 1)[-1]))].append(path)
     for video_id, size in sizes.items():
-        if video_id in videos and len(by_size.get(size, [])) == 1 and by_size[size][0] not in matches:
-            matches[by_size[size][0]] = (video_id, "size", 1.0)
+        same = [path for path in by_size.get(size, []) if path not in matches]
+        if len(same) > 1:
+            # Copies of one file: the one whose name is the uploaded name or the title.
+            wanted = {normalise(stem(names.get(video_id, ""))), normalise(videos.get(video_id, {}).get("title", ""))}
+            same = [path for path in same if normalise(stem(path.rsplit("/", 1)[-1])) in wanted]
+        if video_id in videos and len(same) == 1:
+            matches[same[0]] = (video_id, "size", 1.0)
     for video_id, name in names.items():
         found = by_name.get(normalise(stem(name)), [])
         if video_id in videos and len(found) == 1 and found[0] not in matches:
@@ -162,7 +167,10 @@ def match_files(files, videos, sizes, names):
                 candidates.append((round(score, 2), video_id, path))
     for score, video_id, path in sorted(candidates, key=lambda c: (-c[0], c[1], c[2])):
         if video_id not in matched_ids and path not in matches:
-            matches[path] = (video_id, "title", score)
+            # Identical copies with the same name tie on size; the title
+            # picks one, and the size still proves it.
+            kind = "size" if sizes.get(video_id) == files[path] else "title"
+            matches[path] = (video_id, kind, 1.0 if kind == "size" else score)
             matched_ids.add(video_id)
     return matches
 

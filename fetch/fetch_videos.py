@@ -4,6 +4,7 @@ from pathlib import Path
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 SCOPES = ["https://www.googleapis.com/auth/youtube.readonly"]
 
@@ -95,7 +96,15 @@ def get_playlist_memberships(youtube, playlists):
             }
             if next_page_token:
                 params["pageToken"] = next_page_token
-            response = youtube.playlistItems().list(**params).execute()
+            try:
+                response = youtube.playlistItems().list(**params).execute()
+            except HttpError as error:
+                # A playlist YouTube lists can still be missing for a while
+                # (just created or just deleted); skip it rather than fail.
+                if error.resp.status == 404:
+                    print(f"Skipping playlist {playlist_title!r}: YouTube can't find its items right now.")
+                    break
+                raise
             for item in response["items"]:
                 resource = item["snippet"]["resourceId"]
                 if resource.get("kind") == "youtube#video":

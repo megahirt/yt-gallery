@@ -16,6 +16,7 @@ this machine (127.0.0.1). Choices are saved to catalog/upload_decisions.json.
 
 import argparse
 import collections
+import csv
 import datetime
 import hashlib
 import json
@@ -148,6 +149,25 @@ def entries(paths, files, lengths, decisions):
             "decision": decisions.get(path, {}).get("decision", ""),
         })
     return rows
+
+
+def follow_renames(decisions, renames):
+    """The decisions keyed by each file's current path, after renames (old path, new path)."""
+    current = dict(decisions)
+    for old, new in renames:
+        if old in current and new not in current:
+            current[new] = current.pop(old)
+    return current
+
+
+def load_decisions():
+    """Saved decisions, keyed by current paths (files renamed since keep theirs)."""
+    log = DECISIONS_FILE.parent / "rename_log.csv"
+    renames = []
+    if log.exists():
+        with log.open(newline="") as rows:
+            renames = [(row["old_path"], row["new_path"]) for row in csv.DictReader(rows)]
+    return follow_renames(read_json(DECISIONS_FILE, {}), renames)
 
 
 def clean_decisions(payload, known_paths):

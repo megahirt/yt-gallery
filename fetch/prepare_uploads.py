@@ -19,7 +19,7 @@ import json
 import shutil
 from pathlib import Path
 
-from decide_uploads import DECISIONS_FILE, group_of
+from decide_uploads import group_of, load_decisions
 from match_local_files import LOCAL_FILES_FILE, read_json
 
 BATCH_SIZE = 15
@@ -62,7 +62,7 @@ def main():
     args = parser.parse_args()
     local = read_json(LOCAL_FILES_FILE, {})
     root, files = Path(local["root"]), local["files"]
-    paths = to_upload(files, read_json(DECISIONS_FILE, {}))
+    paths = to_upload(files, load_decisions())
     if not paths:
         raise SystemExit("Nothing to upload: choose files with decide_uploads.py first.")
 

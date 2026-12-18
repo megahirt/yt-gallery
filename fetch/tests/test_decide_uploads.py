@@ -71,3 +71,10 @@ def test_link_name_avoids_clashes():
     import prepare_uploads as pu
     assert pu.link_name("a.wmv", set()) == "a.wmv"
     assert pu.link_name("a.wmv", {"a.wmv", "a (2).wmv"}) == "a (3).wmv"
+
+
+def test_follow_renames():
+    decisions = {"2008/a.wmv": {"decision": "upload"}, "2008/b.wmv": {"decision": "skip"}}
+    renames = [("2008/a.wmv", "2008/a [aaaaaaaaaaa].wmv"), ("2010/x.wmv", "2010/y.wmv")]
+    assert du.follow_renames(decisions, renames) == {
+        "2008/a [aaaaaaaaaaa].wmv": {"decision": "upload"}, "2008/b.wmv": {"decision": "skip"}}
