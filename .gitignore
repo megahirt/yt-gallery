@@ -40,4 +40,6 @@ fetch/media_download.log
 fetch/models/
 fetch/proposals/
 fetch/originals/
+fetch/thumbs/
 fetch/originals_download.log
+fetch/prepare_uploads.log

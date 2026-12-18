@@ -23,6 +23,18 @@
         "--no-open"
       ],
       "port": 8765
+    },
+    {
+      "name": "decide-uploads",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "--directory",
+        "fetch",
+        "decide_uploads.py",
+        "--no-open"
+      ],
+      "port": 8766
     }
   ]
 }

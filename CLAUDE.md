@@ -35,6 +35,8 @@ uv run match_local_files.py --root <family folder>  # Match the family video fol
 uv run rename_local_files.py     # Add [YouTube ID] to matched file names; --apply, --undo, --plan <csv> (logged in catalog/rename_log.csv)
 uv run plan_local_names.py --since 2022  # Picture-check folder files against YouTube and propose "YYYY-MM-DD Title [ID]" names → catalog/name_plan.csv (reads files, so OneDrive downloads them)
 uv run find_gaps.py              # Pair unmatched folder files with YouTube videos by length (to the second) and title → catalog/gap_report.md; lengths cached in catalog/local_durations.json; --probe reads them from the files (evict.swift frees each one again)
+uv run decide_uploads.py         # Local page (127.0.0.1:8766) to choose which folder-only files go to YouTube: thumbnails from Quick Look/OneDrive (no downloads), duplicate suggestions; saves catalog/upload_decisions.json
+uv run prepare_uploads.py        # Batch folders of links (15 each, YouTube Studio's limit) to the files chosen for upload → ~/Desktop/to-upload/; --download brings them down from OneDrive first
 uv run download_originals.py     # Best-quality copies of family videos missing from the folders → <family folder>/<year>/downloaded/ (--to-originals: fetch/originals/<year>/, gitignored)
 uv run pytest tests/             # Unit tests (mock all Google APIs)
 ```

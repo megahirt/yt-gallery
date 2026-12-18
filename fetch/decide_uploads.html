@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload Decisions</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --ink: #1f2328; --muted: #6a6f76; --line: #e3e1dc;
+    --upload: #1f7a4d; --upload-bg: #e3f3ea; --skip: #9a3b32; --skip-bg: #f8e6e3;
+    --later: #8a6a12; --later-bg: #f7efd6; --accent: #2b5fab; --thumb: #2a2c30;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181b; --card: #212327; --ink: #e8e6e1; --muted: #9a9ea6; --line: #33363c;
+      --upload: #6fd3a0; --upload-bg: #1d3a2b; --skip: #f0968c; --skip-bg: #43231f;
+      --later: #e8c766; --later-bg: #3d331a; --accent: #8db4f0; --thumb: #0d0e10;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line);
+           padding: 14px 24px 12px; }
+  h1 { font-size: 20px; margin: 0 0 2px; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .progress { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; display: flex; }
+  .progress span { display: block; height: 100%; transition: width .3s; }
+  .bar-upload { background: var(--upload); } .bar-skip { background: var(--skip); } .bar-later { background: var(--later); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .counts { color: var(--muted); font-size: 13px; margin-right: auto; }
+  .tabs button, .tool { font: inherit; font-size: 13px; padding: 5px 11px; border-radius: 999px;
+                        border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  .tabs button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  main { padding: 8px 24px 80px; max-width: 1500px; margin: 0 auto; }
+  section { margin-top: 26px; }
+  .group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+  .group-head h2 { font-size: 17px; margin: 0; }
+  .group-head .n { color: var(--muted); font-size: 13px; }
+  .group-actions { display: flex; gap: 6px; margin-left: auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+          display: flex; flex-direction: column; border-top: 4px solid transparent; }
+  .card.d-upload { border-top-color: var(--upload); }
+  .card.d-skip { border-top-color: var(--skip); opacity: .7; }
+  .card.d-later { border-top-color: var(--later); }
+  .thumb { aspect-ratio: 16 / 9; background: var(--thumb); display: flex; align-items: center; justify-content: center;
+           color: #8b8f96; font-size: 12px; position: relative; }
+  .thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .len { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.75); color: #fff; font-size: 12px;
+         padding: 1px 6px; border-radius: 4px; }
+  .body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .name { font-weight: 600; font-size: 14px; word-break: break-word; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .hint { font-size: 12px; padding: 4px 7px; border-radius: 6px; background: var(--later-bg); color: var(--later); }
+  .hint.skip { background: var(--skip-bg); color: var(--skip); }
+  .choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: auto; }
+  .choices button { font: inherit; font-size: 13px; padding: 6px 0; border-radius: 7px; cursor: pointer;
+                    border: 1px solid var(--line); background: transparent; color: var(--ink); }
+  .choices button.on.upload { background: var(--upload-bg); color: var(--upload); border-color: var(--upload); font-weight: 600; }
+  .choices button.on.skip { background: var(--skip-bg); color: var(--skip); border-color: var(--skip); font-weight: 600; }
+  .choices button.on.later { background: var(--later-bg); color: var(--later); border-color: var(--later); font-weight: 600; }
+  .reveal { font: inherit; font-size: 12px; color: var(--accent); background: none; border: 0; padding: 0;
+            cursor: pointer; text-align: left; }
+  .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+           padding: 8px 14px; border-radius: 8px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  @media (max-width: 600px) { header, main { padding-left: 16px; padding-right: 16px; } .group-actions { margin-left: 0; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Which videos go to YouTube?</h1>
+  <p class="sub">Files in the family folders with no YouTube video. Decide a folder at a time; every choice is saved at once, so you can stop whenever you like.</p>
+  <div class="progress" aria-label="Progress"><span class="bar-upload"></span><span class="bar-skip"></span><span class="bar-later"></span></div>
+  <div class="toolbar">
+    <span class="counts" id="counts"></span>
+    <div class="tabs" id="tabs">
+      <button data-f="todo" aria-pressed="true">To decide</button>
+      <button data-f="upload">Upload</button>
+      <button data-f="skip">Skip</button>
+      <button data-f="later">Later</button>
+      <button data-f="all">All</button>
+    </div>
+    <button class="tool" id="accept-all" title="Use the suggested choice for every undecided file that has one">Accept all suggestions</button>
+  </div>
+</header>
+<main id="main"><p class="empty">Loading…</p></main>
+<div class="toast" id="toast"></div>
+
+<script>
+const LABEL = { upload: "Upload", skip: "Skip", later: "Later" };
+let files = [], filter = "todo", making = true;
+
+const clock = s => {
+  if (s == null) return "?";
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+};
+const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
+const day = iso => iso ? iso.slice(0, 10) : "";
+const el = (tag, attrs = {}, ...kids) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k.startsWith("on") ? node.addEventListener(k.slice(2), v) : node.setAttribute(k, v);
+  for (const kid of kids) if (kid != null) node.append(kid);
+  return node;
+};
+
+function toast(text) {
+  const t = document.getElementById("toast");
+  t.textContent = text; t.classList.add("show");
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+async function save(changes) {
+  for (const f of files) if (f.path in changes) f.decision = changes[f.path];
+  render();
+  try {
+    const r = await fetch("/api/save", { method: "POST", headers: { "Content-Type": "application/json" },
+                                         body: JSON.stringify({ decisions: changes }) });
+    if (!r.ok) throw new Error(r.status);
+  } catch (e) { toast("Could not save — is decide_uploads.py still running?"); }
+}
+
+function visible(f) {
+  return filter === "all" || (filter === "todo" ? !f.decision : f.decision === filter);
+}
+
+const thumbs = new Map();
+function thumb(f) {
+  if (thumbs.has(f.thumb)) return thumbs.get(f.thumb);
+  const box = el("div", { class: "thumb" }, "Making thumbnail…");
+  thumbs.set(f.thumb, box);
+  if (!f.thumbReady && !making) {
+    box.textContent = `No preview · ${clock(f.seconds)}`;
+    return box;
+  }
+  const img = new Image();
+  img.alt = "";
+  let tries = 0;
+  img.onload = () => { box.textContent = ""; box.append(img, el("span", { class: "len" }, clock(f.seconds))); };
+  img.onerror = () => { if (++tries < 150) setTimeout(() => img.src = `/thumbs/${f.thumb}.jpg?${tries}`, 4000);
+                        else box.textContent = "No thumbnail"; };
+  img.src = `/thumbs/${f.thumb}.jpg`;
+  return box;
+}
+
+function card(f) {
+  const choices = el("div", { class: "choices" },
+    ...Object.keys(LABEL).map(d => el("button", {
+      class: `${d}${f.decision === d ? " on" : ""}`, "aria-pressed": f.decision === d,
+      onclick: () => save({ [f.path]: f.decision === d ? "" : d }) }, LABEL[d])));
+  return el("div", { class: `card${f.decision ? " d-" + f.decision : ""}` },
+    thumb(f),
+    el("div", { class: "body" },
+      el("div", { class: "name" }, f.name),
+      el("div", { class: "meta" }, `${clock(f.seconds)} · ${size(f.size)} · ${day(f.modified)}`),
+      f.suggestion ? el("div", { class: `hint ${f.suggestion}` }, `Suggest ${LABEL[f.suggestion].toLowerCase()}: ${f.reason}`) : null,
+      el("button", { class: "reveal", onclick: () => fetch("/api/reveal", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: f.path }) }) },
+        "Show in Finder (space plays it)"),
+      choices));
+}
+
+function setAll(list, decision) {
+  const changes = {};
+  for (const f of list) if (!f.decision) changes[f.path] = decision;
+  if (Object.keys(changes).length) { save(changes); toast(`${Object.keys(changes).length} marked ${LABEL[decision].toLowerCase()}`); }
+}
+
+function acceptSuggestions(list) {
+  const changes = {};
+  for (const f of list) if (!f.decision && f.suggestion) changes[f.path] = f.suggestion;
+  const n = Object.keys(changes).length;
+  if (n) save(changes);
+  toast(n ? `${n} suggestions accepted` : "No suggestions left to accept");
+}
+
+function render() {
+  const counts = { upload: 0, skip: 0, later: 0 };
+  for (const f of files) if (f.decision) counts[f.decision]++;
+  const done = counts.upload + counts.skip + counts.later;
+  document.getElementById("counts").textContent =
+    `${done} of ${files.length} decided · ${counts.upload} upload · ${counts.skip} skip · ${counts.later} later`;
+  for (const d of Object.keys(counts))
+    document.querySelector(`.bar-${d}`).style.width = `${100 * counts[d] / Math.max(files.length, 1)}%`;
+
+  const groups = new Map();
+  for (const f of files) {
+    if (!groups.has(f.group)) groups.set(f.group, []);
+    groups.get(f.group).push(f);
+  }
+  const main = document.getElementById("main");
+  const scroll = window.scrollY;
+  main.textContent = "";
+  for (const [name, all] of groups) {
+    const shown = all.filter(visible);
+    if (!shown.length) continue;
+    const open = all.filter(f => !f.decision);
+    const hasHints = open.some(f => f.suggestion);
+    main.append(el("section", {},
+      el("div", { class: "group-head" },
+        el("h2", {}, name),
+        el("span", { class: "n" }, `${all.length} files · ${open.length} to decide · ${clock(all.reduce((t, f) => t + (f.seconds || 0), 0))} in all`),
+        open.length && (filter === "todo" || filter === "all") ? el("div", { class: "group-actions" },
+          hasHints ? el("button", { class: "tool", onclick: () => acceptSuggestions(all) }, "Accept suggestions") : null,
+          el("button", { class: "tool", onclick: () => setAll(all, "upload") }, "Upload the rest"),
+          el("button", { class: "tool", onclick: () => setAll(all, "skip") }, "Skip the rest"),
+          el("button", { class: "tool", onclick: () => setAll(all, "later") }, "Later")) : null),
+      el("div", { class: "grid" }, ...shown.map(card))));
+  }
+  if (!main.children.length)
+    main.append(el("p", { class: "empty" }, filter === "todo" ? "Everything is decided. 🎉" : "Nothing here yet."));
+  window.scrollTo(0, scroll);
+}
+
+document.getElementById("tabs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  filter = b.dataset.f;
+  for (const x of document.querySelectorAll("#tabs button")) x.setAttribute("aria-pressed", x === b);
+  window.scrollTo(0, 0); render();
+});
+document.getElementById("accept-all").addEventListener("click", () => acceptSuggestions(files));
+
+fetch("/api/data").then(r => r.json()).then(data => { files = data.files; making = data.makingThumbnails; render(); })
+  .catch(() => { document.getElementById("main").innerHTML = '<p class="empty">Could not load. Is decide_uploads.py running?</p>'; });
+</script>
+</body>
+</html>
