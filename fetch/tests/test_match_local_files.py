@@ -107,3 +107,10 @@ def test_identical_copies_with_one_name_still_count_as_size():
     videos = {"aaaaaaaaaaa": {"title": "clip", "uploadYear": 2026}}
     matches = ml.match_files(files, videos, {"aaaaaaaaaaa": 100}, {})
     assert list(matches.values()) == [("aaaaaaaaaaa", "size", 1.0)]
+
+
+def test_the_copy_chosen_for_upload_wins_a_tie():
+    files = {"2009/clip.wmv": 5, "2010/clip.wmv": 5}
+    videos = {"aaaaaaaaaaa": {"title": "clip", "uploadYear": 2026}}
+    matches = ml.match_files(files, videos, {"aaaaaaaaaaa": 5}, {"aaaaaaaaaaa": "clip.wmv"}, chosen={"2010/clip.wmv"})
+    assert matches == {"2010/clip.wmv": ("aaaaaaaaaaa", "size", 1.0)}

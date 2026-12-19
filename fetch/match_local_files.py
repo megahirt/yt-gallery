@@ -117,13 +117,14 @@ def path_score(title, path):
     return difflib.SequenceMatcher(None, title, " ".join(words)).ratio()
 
 
-def match_files(files, videos, sizes, names):
+def match_files(files, videos, sizes, names, chosen=frozenset()):
     """{path: (video id, kind, score)} for every file that matches a video.
 
     files:  {path: size}
     videos: {id: {"title", "uploadYear"}}
     sizes:  {id: size of the uploaded file}
     names:  {id: name of the uploaded file}
+    chosen: paths chosen for upload, which settles ties between identical copies
     """
     matches = {}
     for path in files:
@@ -143,6 +144,8 @@ def match_files(files, videos, sizes, names):
             # Copies of one file: the one whose name is the uploaded name or the title.
             wanted = {normalise(stem(names.get(video_id, ""))), normalise(videos.get(video_id, {}).get("title", ""))}
             same = [path for path in same if normalise(stem(path.rsplit("/", 1)[-1])) in wanted]
+            if len(same) > 1:
+                same = [path for path in same if path in chosen]
         if video_id in videos and len(same) == 1:
             matches[same[0]] = (video_id, "size", 1.0)
     for video_id, name in names.items():
@@ -293,7 +296,9 @@ def main():
 
     print(f"Scanning {root} …", flush=True)
     files = scan(root)
-    matches = match_files({path: info["size"] for path, info in files.items()}, videos, sizes, names)
+    chosen = {path for path, entry in read_json(CATALOG_DIR / "upload_decisions.json", {}).items()
+              if entry.get("decision") == "upload"}
+    matches = match_files({path: info["size"] for path, info in files.items()}, videos, sizes, names, chosen)
 
     for path, info in files.items():
         if path in matches:

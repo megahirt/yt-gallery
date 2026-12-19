@@ -48,6 +48,7 @@ PLAN_FILE = LOCAL_FILES_FILE.parent / "upload_details.csv"
 # Every recording date set, and where it came from: the start for a later
 # pass over the guessed ones.
 DATES_FILE = LOCAL_FILES_FILE.parent / "upload_dates.csv"
+CORRECTIONS_FILE = DATES_FILE.parent / "upload_corrections.json"
 # A modified date shared by this many files across this many sections of one
 # top folder is when they were exported (e.g. for a DVD), not filmed.
 EXPORT_DAY_FILES = 9
@@ -84,8 +85,8 @@ SEASONS = {"spring": (3, 4, 5), "summer": (6, 7, 8), "fall": (9, 10, 11), "winte
 
 
 def season_in(name):
-    """The season named in a file name, if any ("autumn" counts as fall)."""
-    match = re.search(r"(?i)\b(spring|summer|fall|autumn|winter)\b", name.replace("_", " "))
+    """The season named in a file name, if any ("autumn" counts as fall; Spring Hill is a place)."""
+    match = re.search(r"(?i)\b(spring(?! hill)|summer|fall|autumn|winter)\b", name.replace("_", " "))
     return match and ("fall" if match[1].lower() == "autumn" else match[1].lower())
 
 
@@ -141,9 +142,10 @@ def recording_date(path, info, export=frozenset()):
     season = season_in(name)
     file_days = [info.get(label, "")[:10] for label in ("modified", "created")]
     for label, day in zip(("modified", "created"), file_days):
+        # With no year in the name or folder, nothing backs up the file's date.
         if (path.split("/")[0], day) in export:
             continue
-        if (day and (year is None or int(day[:4]) == year) and (not month or int(day[5:7]) == month)
+        if (day and year and int(day[:4]) == year and (not month or int(day[5:7]) == month)
                 and (not season or int(day[5:7]) in SEASONS[season])):
             return day, f"file {label} date"
     if year and month:
@@ -155,8 +157,13 @@ def recording_date(path, info, export=frozenset()):
     return "", "unknown"
 
 
-def plan(files, decisions, videos, fix_dates=False):
+def plan(files, decisions, videos, fix_dates=False, done=frozenset(), corrections={}):
     """Rows for the uploads to tidy: (path, video id, title, date, where the date came from).
+
+    An upload needs tidying while it is private, or if it is listed but its
+    title was never tidied (done: the ids tidied before).
+
+    corrections: {id: {"date", "from", "title"}} given by the family; they win.
 
     With fix_dates, instead the uploads tidied before whose recording date
     is no longer what recording_date gives (only the date is changed).
@@ -169,11 +176,16 @@ def plan(files, decisions, videos, fix_dates=False):
                 and decisions.get(path, {}).get("decision") == "upload"):
             continue
         date, source = recording_date(path, info, export)
+        known = corrections.get(video["id"], {})
+        if known.get("date"):
+            date, source = known["date"], known.get("from", "given by the family")
         private = video["status"]["privacyStatus"] == "private"
+        title = video["snippet"]["title"]
+        todo = private or (video["id"] not in done and title != tidy_title(path))
         current = video.get("recordingDetails", {}).get("recordingDate", "")[:10]
-        if (not fix_dates and private) or (fix_dates and not private and date and date != current):
+        if (not fix_dates and todo) or (fix_dates and not private and date and date != current):
             rows.append({"path": path, "youtube_id": video["id"], "old_title": video["snippet"]["title"],
-                         "title": video["snippet"]["title"] if fix_dates else tidy_title(path),
+                         "title": video["snippet"]["title"] if fix_dates else known.get("title") or tidy_title(path),
                          "recording_date": date, "date_from": source})
     return rows
 
@@ -211,10 +223,16 @@ def main():
     parser.add_argument("--apply", action="store_true", help="change the videos on YouTube")
     parser.add_argument("--fix-dates", action="store_true",
                         help="only correct the recording dates of uploads tidied before")
+    parser.add_argument("--skip", nargs="*", default=[], metavar="ID", help="leave these videos for later")
     args = parser.parse_args()
     files = read_json(LOCAL_FILES_FILE, {})["files"]
     videos = {v["id"]: v for v in json.loads(VIDEOS_FULL_FILE.read_text())}
-    rows = plan(files, load_decisions(), videos, args.fix_dates)
+    tidied = set()
+    if DATES_FILE.exists():
+        with DATES_FILE.open(newline="") as old:
+            tidied = {row["youtube_id"] for row in csv.DictReader(old)}
+    rows = plan(files, load_decisions(), videos, args.fix_dates, tidied,
+                read_json(CORRECTIONS_FILE, {}))
     with PLAN_FILE.open("w", newline="") as out:
         writer = csv.DictWriter(out, fieldnames=["path", "youtube_id", "old_title", "title", "recording_date", "date_from"])
         writer.writeheader()
@@ -222,6 +240,9 @@ def main():
     for row in rows:
         print(f"{row['recording_date'] or '?':10}  {row['title'][:60]:60}  ({row['date_from']})  {row['youtube_id']}")
     print(f"{len(rows)} videos to tidy. Plan: {PLAN_FILE}")
+    if args.skip:
+        rows = [row for row in rows if row["youtube_id"] not in args.skip]
+        print(f"Leaving out {', '.join(args.skip)}: {len(rows)} left")
     if not args.apply or not rows:
         print("Nothing changed. Run again with --apply to change them on YouTube.")
         return
