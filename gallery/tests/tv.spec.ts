@@ -463,7 +463,7 @@ test.describe('TV video page', () => {
 
 	async function expand(page: Page) {
 		await ytState(page, 1);
-		await page.clock.runFor(2100);
+		await page.clock.runFor(3100);
 		await expanded(page, 'true');
 	}
 
@@ -509,11 +509,11 @@ test.describe('TV video page', () => {
 		await expect.poll(unloads).toEqual(['captions', 'cc', 'captions', 'cc']);
 	});
 
-	test('expands after 2 seconds of playing', async ({ page }) => {
+	test('expands after 3 seconds of playing', async ({ page }) => {
 		await openVideo(page);
 		await expanded(page, 'false');
 		await ytState(page, 1);
-		await page.clock.runFor(1900);
+		await page.clock.runFor(2900);
 		await expanded(page, 'false');
 		await page.clock.runFor(200);
 		await expanded(page, 'true');
@@ -527,13 +527,13 @@ test.describe('TV video page', () => {
 		await expect(page.getByRole('heading', { name: 'Family Vacation 2023' })).toBeVisible();
 	});
 
-	test('play again expands after another 2 s', async ({ page }) => {
+	test('play again expands after another 3 s', async ({ page }) => {
 		await openVideo(page);
 		await expand(page);
 		await ytState(page, 2);
 		await expanded(page, 'false');
 		await ytState(page, 1);
-		await page.clock.runFor(1900);
+		await page.clock.runFor(2900);
 		await expanded(page, 'false');
 		await page.clock.runFor(200);
 		await expanded(page, 'true');
@@ -542,12 +542,12 @@ test.describe('TV video page', () => {
 	test('pausing during the wait restarts the timer', async ({ page }) => {
 		await openVideo(page);
 		await ytState(page, 1);
-		await page.clock.runFor(1500);
+		await page.clock.runFor(2000);
 		await ytState(page, 2);
 		await ytState(page, 1);
-		await page.clock.runFor(1500);
+		await page.clock.runFor(2000);
 		await expanded(page, 'false');
-		await page.clock.runFor(600);
+		await page.clock.runFor(1100);
 		await expanded(page, 'true');
 	});
 
@@ -580,10 +580,10 @@ test.describe('TV video page', () => {
 		await page.locator('.tv-card[data-id="birthdayVid2"]').click();
 		await expect(page).toHaveURL(/\/video\/birthdayVid2$/);
 		await playerReady(page);
-		await page.clock.runFor(2100);
+		await page.clock.runFor(3100);
 		await expanded(page, 'false');
 		await ytState(page, 1);
-		await page.clock.runFor(1900);
+		await page.clock.runFor(2900);
 		await expanded(page, 'false');
 		await page.clock.runFor(200);
 		await expanded(page, 'true');
@@ -592,7 +592,7 @@ test.describe('TV video page', () => {
 	test('a snapshot that says playing starts the timer', async ({ page }) => {
 		await openVideo(page);
 		await ytState(page, 1, 'initialDelivery');
-		await page.clock.runFor(1900);
+		await page.clock.runFor(2900);
 		await expanded(page, 'false');
 		await page.clock.runFor(200);
 		await expanded(page, 'true');
@@ -601,9 +601,9 @@ test.describe('TV video page', () => {
 	test('repeated playing messages do not restart the timer', async ({ page }) => {
 		await openVideo(page);
 		await ytState(page, 1, 'infoDelivery');
-		await page.clock.runFor(3000);
+		await page.clock.runFor(2000);
 		await ytState(page, 1, 'infoDelivery');
-		await page.clock.runFor(2100);
+		await page.clock.runFor(1100);
 		await expanded(page, 'true');
 	});
 
@@ -615,7 +615,7 @@ test.describe('TV video page', () => {
 				?.evaluate(() => typeof (window as unknown as { setState?: unknown }).setState)
 		).toBe('function');
 		await ytState(page, 1);
-		await page.clock.runFor(2100);
+		await page.clock.runFor(3100);
 		await expanded(page, 'true');
 	});
 
@@ -681,6 +681,33 @@ test.describe('TV video page', () => {
 		await expect(page.locator('.tv-progress-total')).toHaveText('3:45');
 	});
 
+	test('keeps asking the player to start until the video moves, then leaves pauses alone', async ({ page }) => {
+		await openVideo(page);
+		const frame = page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))!;
+		const plays = () =>
+			frame.evaluate(
+				() =>
+					(window as unknown as { received: { func: string }[] }).received.filter((m) => m.func === 'playVideo').length
+			);
+		// Loaded but not started (cued), then stuck paused at the very start.
+		await ytState(page, 5);
+		await page.clock.runFor(1100);
+		await expect.poll(plays).toBeGreaterThan(0);
+		const before = await plays();
+		await ytState(page, 2);
+		await page.clock.runFor(1100);
+		await expect.poll(plays).toBeGreaterThan(before);
+		// Once it is moving, a pause stays a pause.
+		await ytState(page, 1);
+		await ytTime(page, 3, 120);
+		await expect(page.locator('.tv-progress-now')).toHaveText('0:03');
+		const started = await plays();
+		await ytState(page, 2);
+		await expect(cover(page)).toHaveAttribute('data-state', '2');
+		await page.clock.runFor(5000);
+		expect(await plays()).toBe(started);
+	});
+
 	test('clicking the player plays and pauses it', async ({ page }) => {
 		await openVideo(page);
 		const frame = page.frames().find((f) => f.url().includes('youtube-nocookie.com/embed'))!;
@@ -691,6 +718,9 @@ test.describe('TV video page', () => {
 					.filter((f) => f === 'playVideo' || f === 'pauseVideo')
 			);
 		await ytState(page, 1);
+		await ytTime(page, 5, 120);
+		await expect(page.locator('.tv-progress-now')).toHaveText('0:05');
+		await frame.evaluate(() => ((window as unknown as { received: object[] }).received = []));
 		await cover(page).click();
 		await expect.poll(commands).toEqual(['pauseVideo']);
 		await ytState(page, 2);

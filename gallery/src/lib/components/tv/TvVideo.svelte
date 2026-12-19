@@ -3,7 +3,11 @@
 	import { formatFilmedDate, formatUploadDate } from '$lib/dates';
 	import { hideCaptions, sendYouTubeCommand, watchYouTubeState } from '$lib/youtube-state';
 
-	const EXPAND_AFTER_MS = 2000;
+	const EXPAND_AFTER_MS = 3000;
+	// `autoplay=1` often leaves the player loaded but not playing on the TV, so
+	// ask it to play until the video is moving.
+	const START_RETRY_MS = 1000;
+	const START_TRIES = 20;
 	// How long the time stays up after playing starts or the remote skips.
 	const SHOW_TIME_MS = 4000;
 	// A reported position this far from where we expected means a skip.
@@ -85,6 +89,11 @@
 			clearTimeout(timer);
 			timer = undefined;
 		};
+		let tries = 0;
+		const starter = setInterval(() => {
+			if (playerState !== 1) sendYouTubeCommand(el, 'playVideo');
+			if (++tries >= START_TRIES) clearInterval(starter);
+		}, START_RETRY_MS);
 		const unwatch = watchYouTubeState(
 			el,
 			(state) => {
@@ -108,12 +117,15 @@
 			(time, total) => {
 				if (total) reportedDuration = total;
 				if (time === null) return;
+				// It is moving: from here on a pause is the viewer's.
+				if (time > 0.5) clearInterval(starter);
 				if (Math.abs(time - position) > JUMP_S) revealTime();
 				reported = { time, at: Date.now() };
 			}
 		);
 		return () => {
 			unwatch();
+			clearInterval(starter);
 			stop();
 			expanded = false;
 		};
