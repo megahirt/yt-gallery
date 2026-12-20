@@ -189,6 +189,30 @@ class TestGetAllVideoIds:
         assert result == []
 
 
+class TestGetCompleteVideoIds:
+    def _list(self, monkeypatch, passes):
+        sizes = []
+
+        def fake(youtube, playlist_id, page_size):
+            sizes.append(page_size)
+            return passes[len(sizes) - 1]
+        monkeypatch.setattr(fetch_videos, "get_all_video_ids", fake)
+        return fetch_videos.get_complete_video_ids(None, "PL"), sizes
+
+    def test_one_pass_when_nothing_repeats(self, monkeypatch):
+        ids, sizes = self._list(monkeypatch, [["a", "b", "c"]])
+        assert ids == ["a", "b", "c"] and len(sizes) == 1
+
+    def test_a_repeat_is_dropped_and_the_missing_video_found(self, monkeypatch):
+        ids, sizes = self._list(monkeypatch, [["a", "b", "b"], ["a", "b", "c"]])
+        assert ids == ["a", "b", "c"]
+        assert len(set(sizes)) == 2
+
+    def test_gives_up_after_a_few_passes_without_repeats_in_the_result(self, monkeypatch):
+        ids, sizes = self._list(monkeypatch, [["a", "a"]] * 10)
+        assert ids == ["a"] and len(sizes) < 10
+
+
 # ---------------------------------------------------------------------------
 # Tests: get_video_details
 # ---------------------------------------------------------------------------

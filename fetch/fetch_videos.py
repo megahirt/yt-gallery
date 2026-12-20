@@ -32,11 +32,11 @@ def get_uploads_playlist_id(youtube):
     return response["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
 
 
-def get_all_video_ids(youtube, playlist_id):
+def get_all_video_ids(youtube, playlist_id, page_size=50):
     video_ids = []
     next_page_token = None
     while True:
-        params = {"playlistId": playlist_id, "part": "contentDetails", "maxResults": 50}
+        params = {"playlistId": playlist_id, "part": "contentDetails", "maxResults": page_size}
         if next_page_token:
             params["pageToken"] = next_page_token
         response = youtube.playlistItems().list(**params).execute()
@@ -46,6 +46,20 @@ def get_all_video_ids(youtube, playlist_id):
         if not next_page_token:
             break
     return video_ids
+
+
+def get_complete_video_ids(youtube, playlist_id):
+    """Every video id once. Where two pages join, YouTube can repeat one video
+    and leave out another, the same way each time; another page size moves the
+    joins. A pass without repeats is complete."""
+    found = {}
+    for page_size in (50, 49, 47, 43):
+        video_ids = get_all_video_ids(youtube, playlist_id, page_size)
+        found.update(dict.fromkeys(video_ids))
+        if len(set(video_ids)) == len(video_ids):
+            break
+        print("YouTube repeated a video in the list; listing again.")
+    return list(found)
 
 
 def get_video_details(youtube, video_ids):
@@ -127,7 +141,7 @@ def main():
     uploads_playlist_id = get_uploads_playlist_id(youtube)
 
     print("Fetching video IDs...")
-    video_ids = get_all_video_ids(youtube, uploads_playlist_id)
+    video_ids = get_complete_video_ids(youtube, uploads_playlist_id)
     print(f"Found {len(video_ids)} videos. Fetching metadata...")
 
     videos = get_video_details(youtube, video_ids)
