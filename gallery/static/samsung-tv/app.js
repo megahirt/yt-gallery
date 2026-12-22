@@ -7,6 +7,7 @@
  * The remote: arrows move the highlight, OK opens or plays and pauses, Back
  * returns to the videos (and leaves the app from the home screen). While a
  * video plays, Left/Right and the remote's rewind and fast-forward skip 10 s.
+ * Search, at the top of the years, opens the TV's keyboard.
  */
 (function () {
 	'use strict';
@@ -40,7 +41,9 @@
 		PAUSE: 19,
 		STOP: 413,
 		FAST_FORWARD: 417,
-		REWIND: 412
+		REWIND: 412,
+		DONE: 65376, // Done on the TV's on-screen keyboard
+		CANCEL: 65385 // Cancel on the TV's on-screen keyboard
 	};
 
 	// ---------- Helpers ----------
@@ -190,6 +193,47 @@
 		return onThisDay.concat(others);
 	}
 
+	// ---------- Search (src/lib/voice-search.ts) ----------
+
+	var FILLER = ['a', 'an', 'the', 'at', 'in', 'on', 'of', 'and', 'to', 'for', 'with', 'from', 'my', 'our'];
+
+	function plain(text) {
+		return String(text || '')
+			.toLowerCase()
+			.replace(/[\u2018\u2019]/g, "'");
+	}
+
+	// Lowercase search words, without filler words (no \p{L} in this engine).
+	function searchWords(phrase) {
+		var words = plain(phrase)
+			.replace(/[^a-z0-9'\u00c0-\u024f]+/g, ' ')
+			.split(/\s+/)
+			.map(function (w) {
+				return w.replace(/^'+|'+$/g, '');
+			})
+			.filter(function (w) {
+				return w && FILLER.indexOf(w) < 0;
+			});
+		return words.length ? words : [plain(phrase).trim()];
+	}
+
+	// Every word appears in the title, description, tags or collection names.
+	function matches(video, words) {
+		var fields = [video.title, video.description]
+			.concat(video.tags || [])
+			.concat(
+				(video.playlists || []).map(function (p) {
+					return p.title;
+				})
+			)
+			.map(plain);
+		return words.every(function (w) {
+			return fields.some(function (f) {
+				return f.indexOf(w) >= 0;
+			});
+		});
+	}
+
 	function memoryMeta(video) {
 		var date = formatVideoDate(video);
 		return video.playlists && video.playlists.length ? date + ' · ' + video.playlists[0].title : date;
@@ -203,6 +247,11 @@
 	var yearsEl = document.getElementById('years');
 	var messageEl = document.getElementById('message');
 
+	var allVideos = [];
+	var query = '';
+	var searchButtonEl = null;
+	var searchBoxEl = document.getElementById('search-box');
+	var searchInput = document.getElementById('search-input');
 	var groups = [];
 	var yearButtons = [];
 	var headings = [];
@@ -221,6 +270,7 @@
 
 	function elementFor(f) {
 		if (!f) return null;
+		if (f.zone === 'search') return searchButtonEl;
 		if (f.zone === 'year') return yearButtons[f.g];
 		if (f.zone === 'memory') return memoryMainEl;
 		if (f.zone === 'another') return memoryAnotherEl;
@@ -238,7 +288,7 @@
 		if (f.zone === 'card') {
 			reveal(target);
 			loadImagesNear();
-		} else if (f.zone === 'memory' || f.zone === 'another') {
+		} else if (f.zone === 'memory' || f.zone === 'another' || f.zone === 'search') {
 			setScroll(0);
 		} else if (f.zone === 'year') {
 			scrollToYear(f.g);
@@ -356,14 +406,37 @@
 		else scrollEl.insertBefore(fresh, scrollEl.firstChild);
 	}
 
-	function renderHome(videos) {
+	function renderHome() {
+		var videos = allVideos;
+		if (query) {
+			var words = searchWords(query);
+			videos = allVideos.filter(function (v) {
+				return matches(v, words);
+			});
+		}
 		groups = groupByYear(videos);
-		memories = buildMemories(videos);
+		memories = query ? [] : buildMemories(videos);
+		memoryMainEl = null;
+		memoryAnotherEl = null;
+		returnTo = {};
 		scrollEl.innerHTML = '';
 		yearsEl.innerHTML = '';
 		yearButtons = [];
 		headings = [];
 		cards = [];
+		setScroll(0);
+
+		searchButtonEl = el('div', 'search');
+		searchButtonEl.innerHTML =
+			'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>';
+		searchButtonEl.appendChild(document.createTextNode('Search'));
+		yearsEl.appendChild(searchButtonEl);
+
+		if (query) {
+			scrollEl.appendChild(
+				el('h1', 'results', (videos.length ? 'Results for \u201c' : 'No videos found for \u201c') + query + '\u201d')
+			);
+		}
 
 		if (memories.length) {
 			// Keep the same memory for the whole visit, until "Another memory".
@@ -398,8 +471,11 @@
 		});
 
 		if (!groups.length) {
-			messageEl.textContent = 'No videos found.';
-			scrollEl.appendChild(messageEl);
+			if (!query) {
+				messageEl.textContent = 'No videos found.';
+				scrollEl.appendChild(messageEl);
+			}
+			setFocus({ zone: 'search' });
 			return;
 		}
 		setFocus(memories.length ? { zone: 'memory' } : { zone: 'card', g: 0, i: 0 });
@@ -434,8 +510,13 @@
 					setFocus({ zone: 'card', g: f.g - 1, i: Math.min(start + col, above.length - 1) });
 				} else if (memoryMainEl) setFocus({ zone: 'memory' });
 			}
+		} else if (f.zone === 'search') {
+			if (dir === 'down' && yearButtons.length) setFocus({ zone: 'year', g: 0 });
+			else if (dir === 'right' && memoryMainEl) setFocus({ zone: 'memory' });
+			else if (dir === 'right' && cards.length) setFocus({ zone: 'card', g: 0, i: 0 });
 		} else if (f.zone === 'year') {
-			if (dir === 'up' && f.g > 0) setFocus({ zone: 'year', g: f.g - 1 });
+			if (dir === 'up' && f.g === 0) setFocus({ zone: 'search' });
+			else if (dir === 'up' && f.g > 0) setFocus({ zone: 'year', g: f.g - 1 });
 			else if (dir === 'down' && f.g + 1 < yearButtons.length) setFocus({ zone: 'year', g: f.g + 1 });
 			else if (dir === 'right') {
 				var back = returnTo[f.g];
@@ -457,7 +538,8 @@
 	function enterHome() {
 		var f = focus;
 		if (!f) return;
-		if (f.zone === 'card') openVideo(groups[f.g].videos[f.i]);
+		if (f.zone === 'search') openSearch();
+		else if (f.zone === 'card') openVideo(groups[f.g].videos[f.i]);
 		else if (f.zone === 'memory') openVideo(memories[memoryIndex].video);
 		else if (f.zone === 'another') {
 			showMemory((memoryIndex + 1) % memories.length);
@@ -467,6 +549,27 @@
 			delete returnTo[f.g];
 			setFocus(back !== undefined ? { zone: 'card', g: f.g, i: back } : { zone: 'card', g: f.g, i: 0 });
 		}
+	}
+
+	// The TV's on-screen keyboard comes up for the box; on many Samsung TVs
+	// the remote's mic button also types what you say into it.
+	function openSearch() {
+		searchBoxEl.hidden = false;
+		searchInput.value = query;
+		searchInput.focus();
+	}
+
+	function closeSearch() {
+		searchInput.blur();
+		searchBoxEl.hidden = true;
+		document.body.focus();
+	}
+
+	function search(text) {
+		closeSearch();
+		query = text.replace(/^\s+|\s+$/g, '');
+		renderHome();
+		loadImagesNear();
 	}
 
 	// ---------- Video screen (src/lib/components/tv/TvVideo.svelte) ----------
@@ -781,6 +884,14 @@
 		function (e) {
 			var code = e.keyCode;
 			var handled = true;
+			if (document.activeElement === searchInput) {
+				// The keyboard's own keys type; Done searches, Back or Cancel closes.
+				if (code === KEY.ENTER || code === KEY.DONE) search(searchInput.value);
+				else if (code === KEY.BACK || code === KEY.ESCAPE || code === KEY.CANCEL) closeSearch();
+				else return;
+				e.preventDefault();
+				return;
+			}
 			if (player) {
 				if (code === KEY.LEFT || code === KEY.REWIND) seek(-SEEK_S);
 				else if (code === KEY.RIGHT || code === KEY.FAST_FORWARD) seek(SEEK_S);
@@ -797,6 +908,7 @@
 				else if (code === KEY.UP) moveHome('up');
 				else if (code === KEY.DOWN) moveHome('down');
 				else if (code === KEY.ENTER) enterHome();
+				else if (code === KEY.BACK && query) search('');
 				else if (code === KEY.BACK) exitApp();
 				else handled = false;
 			}
@@ -867,7 +979,11 @@
 	document.body.focus();
 	getJSON(
 		siteBase + '/videos.json',
-		renderHome,
+		function (videos) {
+			allVideos = videos;
+			renderHome();
+			loadImagesNear();
+		},
 		function (why) {
 			showError('Could not load the videos (' + why + ').');
 		}

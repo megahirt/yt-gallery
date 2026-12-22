@@ -71,6 +71,58 @@ p {
 	flex-shrink: 0;
 	overflow: hidden;
 }
+.search {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin-bottom: 16px;
+	padding: 10px 8px;
+	font-size: 1.125rem;
+	font-weight: 600;
+	background: var(--color-surface);
+	border: 2px solid var(--color-border);
+	border-radius: 999px;
+}
+.search svg {
+	width: 22px;
+	height: 22px;
+	margin-right: 6px;
+	flex-shrink: 0;
+}
+.search.focused {
+	background: var(--color-accent);
+	border-color: var(--color-accent);
+	color: #fff;
+	box-shadow: 0 0 0 4px var(--color-text);
+}
+.top {
+	display: flex;
+	align-items: center;
+}
+.search-box {
+	flex: 1;
+	margin-left: 48px;
+}
+.search-box input {
+	width: 100%;
+	max-width: 900px;
+	padding: 10px 20px;
+	font: inherit;
+	font-size: 1.5rem;
+	color: var(--color-text);
+	background: #fff;
+	border: 3px solid var(--color-accent);
+	border-radius: 999px;
+	outline: none;
+}
+.results {
+	font-family: var(--font-heading);
+	font-size: 1.5rem;
+	font-weight: 600;
+	margin: 8px 0 0 8px;
+	color: var(--color-text-soft);
+}
 .year {
 	flex-shrink: 0;
 	margin-bottom: 8px;
