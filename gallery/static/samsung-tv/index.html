@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="robots" content="noindex, nofollow" />
+		<meta name="viewport" content="width=1920" />
+		<title>Videos</title>
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+		<link
+			href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@400;600;700&display=swap"
+			rel="stylesheet"
+		/>
+		<link rel="stylesheet" href="app.css" />
+	</head>
+	<!--
+		The TV layout of the gallery for Samsung TVs (Tizen). Their app engine is
+		old (Tizen 4.0 on 2018 TVs is about Chrome 56), too old for the SvelteKit
+		site, so this page repeats the site's TV mode in plain JavaScript and CSS
+		that it can run. The Samsung app opens this page.
+	-->
+	<body tabindex="-1">
+		<div id="home" class="home">
+			<header class="top"><span id="site-name" class="site-name"></span></header>
+			<div class="body">
+				<nav id="years" class="strip" aria-label="Years"></nav>
+				<div id="scroll" class="scroll">
+					<p id="message" class="message">Loading videos...</p>
+				</div>
+			</div>
+		</div>
+		<div id="video" class="video" hidden></div>
+		<script src="app.js"></script>
+	</body>
+</html>

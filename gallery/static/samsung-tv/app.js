@@ -1,0 +1,875 @@
+/*
+ * The gallery's TV mode for Samsung TVs (Tizen). It repeats the site's TV
+ * screens (src/lib/components/tv) in JavaScript that a 2018 Samsung TV can
+ * run (Tizen 4.0, about Chrome 56): no modules, optional chaining, object
+ * spread, padStart or scroll options.
+ *
+ * The remote: arrows move the highlight, OK opens or plays and pauses, Back
+ * returns to the videos (and leaves the app from the home screen). While a
+ * video plays, Left/Right and the remote's rewind and fast-forward skip 10 s.
+ */
+(function () {
+	'use strict';
+
+	var COLUMNS = 4;
+	var EXPAND_AFTER_MS = 3000;
+	// `autoplay=1` often leaves the player loaded but not playing on a TV, so
+	// ask it to play until the video is moving.
+	var START_RETRY_MS = 1000;
+	var START_TRIES = 20;
+	// How long the time stays up after playing starts or the remote skips.
+	var SHOW_TIME_MS = 4000;
+	// A reported position this far from where we expected means a skip.
+	var JUMP_S = 2;
+	var SEEK_S = 10;
+	var YOUTUBE = ['https://www.youtube.com', 'https://www.youtube-nocookie.com'];
+	var MEMORY_KEY = 'tvMemory';
+
+	var KEY = {
+		LEFT: 37,
+		UP: 38,
+		RIGHT: 39,
+		DOWN: 40,
+		ENTER: 13,
+		BACK: 10009, // Samsung remote's Back / Return
+		ESCAPE: 27, // Back, when testing on a computer
+		BACKSPACE: 8,
+		SPACE: 32,
+		PLAY_PAUSE: 10252,
+		PLAY: 415,
+		PAUSE: 19,
+		STOP: 413,
+		FAST_FORWARD: 417,
+		REWIND: 412
+	};
+
+	// ---------- Helpers ----------
+
+	function el(tag, className, text) {
+		var node = document.createElement(tag);
+		if (className) node.className = className;
+		if (text !== undefined && text !== null) node.textContent = text;
+		return node;
+	}
+
+	function two(n) {
+		return (n < 10 ? '0' : '') + n;
+	}
+
+	function clock(seconds) {
+		var s = Math.floor(seconds);
+		var h = Math.floor(s / 3600);
+		var m = Math.floor((s % 3600) / 60);
+		return h ? h + ':' + two(m) + ':' + two(s % 60) : m + ':' + two(s % 60);
+	}
+
+	function parseDuration(text) {
+		if (!text) return 0;
+		var total = 0;
+		var parts = text.split(':');
+		for (var i = 0; i < parts.length; i++) {
+			var n = Number(parts[i]);
+			if (!isFinite(n)) return 0;
+			total = total * 60 + n;
+		}
+		return total;
+	}
+
+	function storageGet(key) {
+		try {
+			return sessionStorage.getItem(key);
+		} catch (e) {
+			return null;
+		}
+	}
+
+	function storageSet(key, value) {
+		try {
+			sessionStorage.setItem(key, value);
+		} catch (e) {
+			// The memory just changes on each visit.
+		}
+	}
+
+	// ---------- Dates (as in src/lib/dates.ts) ----------
+
+	// A recording date is a calendar day stored as midnight UTC: read it in UTC.
+	function formatFilmed(iso, long) {
+		return new Date(iso).toLocaleDateString('en-US', {
+			month: long ? 'long' : 'short',
+			day: 'numeric',
+			year: 'numeric',
+			timeZone: 'UTC'
+		});
+	}
+
+	function formatUploaded(iso, long) {
+		return new Date(iso).toLocaleDateString('en-US', {
+			month: long ? 'long' : 'short',
+			day: 'numeric',
+			year: 'numeric'
+		});
+	}
+
+	function formatVideoDate(video, long) {
+		return video.videoDate ? formatFilmed(video.videoDate, long) : formatUploaded(video.uploadDate, long);
+	}
+
+	function videoYear(video) {
+		return video.videoDate
+			? new Date(video.videoDate).getUTCFullYear()
+			: new Date(video.uploadDate).getFullYear();
+	}
+
+	function videoTime(video) {
+		return new Date(video.videoDate || video.uploadDate).getTime();
+	}
+
+	function thumbnailUrl(video) {
+		var t = video.thumbnails || {};
+		var pick = t.standard || t.high || t.medium || t['default'];
+		return pick ? pick.url : null;
+	}
+
+	// ---------- Grouping and memories (src/lib/tv-groups.ts, memories.ts) ----------
+
+	function groupByYear(videos) {
+		var byYear = {};
+		var years = [];
+		videos.forEach(function (video) {
+			var year = videoYear(video);
+			if (!byYear[year]) {
+				byYear[year] = [];
+				years.push(year);
+			}
+			byYear[year].push(video);
+		});
+		years.sort(function (a, b) {
+			return b - a;
+		});
+		return years.map(function (year) {
+			return {
+				year: year,
+				videos: byYear[year].slice().sort(function (a, b) {
+					return videoTime(b) - videoTime(a);
+				})
+			};
+		});
+	}
+
+	function yearsAgoLabel(video, now) {
+		var years = now.getFullYear() - videoYear(video);
+		if (years <= 0) return 'Earlier this year';
+		return years === 1 ? '1 year ago' : years + ' years ago';
+	}
+
+	// "On this day" matches first, then the rest in a shuffled order.
+	function buildMemories(videos) {
+		var now = new Date();
+		var onThisDay = [];
+		var others = [];
+		videos.forEach(function (video) {
+			var filmed = video.videoDate ? new Date(video.videoDate) : null;
+			if (
+				filmed &&
+				filmed.getUTCMonth() === now.getMonth() &&
+				filmed.getUTCDate() === now.getDate() &&
+				filmed.getUTCFullYear() < now.getFullYear()
+			) {
+				onThisDay.push({ video: video, eyebrow: 'On this day · ' + yearsAgoLabel(video, now) });
+			} else {
+				others.push({ video: video, eyebrow: 'Remember this? · ' + yearsAgoLabel(video, now) });
+			}
+		});
+		for (var i = others.length - 1; i > 0; i--) {
+			var j = Math.floor(Math.random() * (i + 1));
+			var swap = others[i];
+			others[i] = others[j];
+			others[j] = swap;
+		}
+		return onThisDay.concat(others);
+	}
+
+	function memoryMeta(video) {
+		var date = formatVideoDate(video);
+		return video.playlists && video.playlists.length ? date + ' · ' + video.playlists[0].title : date;
+	}
+
+	// ---------- State ----------
+
+	var homeEl = document.getElementById('home');
+	var videoEl = document.getElementById('video');
+	var scrollEl = document.getElementById('scroll');
+	var yearsEl = document.getElementById('years');
+	var messageEl = document.getElementById('message');
+
+	var groups = [];
+	var yearButtons = [];
+	var headings = [];
+	var cards = []; // [group][index] -> element
+	var memories = [];
+	var memoryIndex = 0;
+	var memoryMainEl = null;
+	var memoryAnotherEl = null;
+	var returnTo = {}; // group -> card index, for Right from the year strip
+
+	// What is highlighted: { zone: 'year' | 'memory' | 'another' | 'card', g, i }
+	var focus = null;
+	var focusedEl = null;
+
+	// ---------- Focus ----------
+
+	function elementFor(f) {
+		if (!f) return null;
+		if (f.zone === 'year') return yearButtons[f.g];
+		if (f.zone === 'memory') return memoryMainEl;
+		if (f.zone === 'another') return memoryAnotherEl;
+		if (f.zone === 'card') return cards[f.g] && cards[f.g][f.i];
+		return null;
+	}
+
+	function setFocus(f) {
+		var target = elementFor(f);
+		if (!target) return false;
+		if (focusedEl) focusedEl.classList.remove('focused');
+		focus = f;
+		focusedEl = target;
+		target.classList.add('focused');
+		if (f.zone === 'card') {
+			reveal(target);
+			loadImagesNear();
+		} else if (f.zone === 'memory' || f.zone === 'another') {
+			setScroll(0);
+		} else if (f.zone === 'year') {
+			scrollToYear(f.g);
+			yearButtons[f.g].scrollIntoView(false);
+		}
+		updateCurrentYear();
+		return true;
+	}
+
+	function top(node) {
+		return node.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top + scrollEl.scrollTop;
+	}
+
+	function setScroll(y) {
+		scrollEl.scrollTop = Math.max(0, y);
+	}
+
+	// Keep a card fully on screen, with room for its highlight.
+	function reveal(node) {
+		var margin = 24;
+		var y = top(node);
+		var bottom = y + node.offsetHeight;
+		var view = scrollEl.clientHeight;
+		if (y - margin < scrollEl.scrollTop) setScroll(y - margin);
+		else if (bottom + margin > scrollEl.scrollTop + view) setScroll(bottom + margin - view);
+	}
+
+	function scrollToYear(g) {
+		// The newest year goes back to the very top, so "Remember this?" shows.
+		if (g === 0) setScroll(0);
+		else setScroll(top(headings[g]) - 8);
+	}
+
+	// The current year is the last one whose heading has reached the top.
+	function updateCurrentYear() {
+		var current = 0;
+		for (var g = 0; g < headings.length; g++) {
+			if (top(headings[g]) - scrollEl.scrollTop <= 40) current = g;
+		}
+		yearButtons.forEach(function (button, g) {
+			button.classList.toggle('current', g === current);
+		});
+	}
+
+	// ---------- Home screen ----------
+
+	function cardEl(video) {
+		var card = el('div', 'card');
+		var thumb = el('div', 'thumb');
+		var url = thumbnailUrl(video);
+		if (url) {
+			var img = el('img');
+			img.alt = '';
+			img.setAttribute('data-src', url);
+			thumb.appendChild(img);
+		}
+		if (video.duration) thumb.appendChild(el('span', 'duration', video.duration));
+		card.appendChild(thumb);
+		card.appendChild(el('div', 'card-title', video.title));
+		card.appendChild(el('div', 'card-date', formatVideoDate(video)));
+		return card;
+	}
+
+	// Load thumbnails on and near the screen only (no loading="lazy" here).
+	function loadImagesNear() {
+		var from = scrollEl.scrollTop - scrollEl.clientHeight;
+		var to = scrollEl.scrollTop + scrollEl.clientHeight * 2;
+		var imgs = scrollEl.querySelectorAll('img[data-src]');
+		for (var k = 0; k < imgs.length; k++) {
+			var y = top(imgs[k]);
+			if (y > from && y < to) {
+				imgs[k].src = imgs[k].getAttribute('data-src');
+				imgs[k].removeAttribute('data-src');
+			}
+		}
+	}
+
+	function renderMemory() {
+		var section = el('section', 'memory');
+		var memory = memories[memoryIndex];
+		memoryMainEl = el('div', 'memory-main');
+		var thumb = el('div', 'memory-thumb');
+		var url = thumbnailUrl(memory.video);
+		if (url) {
+			var img = el('img');
+			img.alt = '';
+			img.src = url;
+			thumb.appendChild(img);
+		}
+		var play = el('span', 'memory-play');
+		play.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+		thumb.appendChild(play);
+		if (memory.video.duration) thumb.appendChild(el('span', 'duration', memory.video.duration));
+		var body = el('div', 'memory-body');
+		body.appendChild(el('p', 'memory-eyebrow', memory.eyebrow));
+		body.appendChild(el('h2', 'memory-title', memory.video.title));
+		body.appendChild(el('p', 'memory-meta', memoryMeta(memory.video)));
+		memoryMainEl.appendChild(thumb);
+		memoryMainEl.appendChild(body);
+		section.appendChild(memoryMainEl);
+		memoryAnotherEl = null;
+		if (memories.length > 1) {
+			memoryAnotherEl = el('div', 'memory-another', 'Another memory');
+			section.appendChild(memoryAnotherEl);
+		}
+		return section;
+	}
+
+	function showMemory(index) {
+		var old = scrollEl.querySelector('.memory');
+		memoryIndex = index;
+		storageSet(MEMORY_KEY, memories[index].video.id);
+		var fresh = renderMemory();
+		if (old) scrollEl.replaceChild(fresh, old);
+		else scrollEl.insertBefore(fresh, scrollEl.firstChild);
+	}
+
+	function renderHome(videos) {
+		groups = groupByYear(videos);
+		memories = buildMemories(videos);
+		scrollEl.innerHTML = '';
+		yearsEl.innerHTML = '';
+		yearButtons = [];
+		headings = [];
+		cards = [];
+
+		if (memories.length) {
+			// Keep the same memory for the whole visit, until "Another memory".
+			var stored = storageGet(MEMORY_KEY);
+			var index = 0;
+			for (var m = 0; m < memories.length; m++) {
+				if (memories[m].video.id === stored) index = m;
+			}
+			showMemory(index);
+		}
+
+		groups.forEach(function (group, g) {
+			var button = el('div', 'year', String(group.year));
+			yearsEl.appendChild(button);
+			yearButtons.push(button);
+
+			var heading = el('h2', 'year-heading', String(group.year));
+			scrollEl.appendChild(heading);
+			headings.push(heading);
+
+			var grid = el('div', 'grid');
+			cards.push(
+				group.videos.map(function (video) {
+					var cell = el('div', 'cell');
+					var card = cardEl(video);
+					cell.appendChild(card);
+					grid.appendChild(cell);
+					return card;
+				})
+			);
+			scrollEl.appendChild(grid);
+		});
+
+		if (!groups.length) {
+			messageEl.textContent = 'No videos found.';
+			scrollEl.appendChild(messageEl);
+			return;
+		}
+		setFocus(memories.length ? { zone: 'memory' } : { zone: 'card', g: 0, i: 0 });
+		loadImagesNear();
+	}
+
+	function moveHome(dir) {
+		var f = focus;
+		if (!f) return;
+		if (f.zone === 'card') {
+			var list = cards[f.g];
+			var col = f.i % COLUMNS;
+			var row = Math.floor(f.i / COLUMNS);
+			var lastRow = Math.floor((list.length - 1) / COLUMNS);
+			if (dir === 'left') {
+				if (col > 0) setFocus({ zone: 'card', g: f.g, i: f.i - 1 });
+				else {
+					returnTo[f.g] = f.i;
+					setFocus({ zone: 'year', g: f.g });
+				}
+			} else if (dir === 'right') {
+				if (col < COLUMNS - 1 && f.i + 1 < list.length) setFocus({ zone: 'card', g: f.g, i: f.i + 1 });
+			} else if (dir === 'down') {
+				if (row < lastRow) setFocus({ zone: 'card', g: f.g, i: Math.min(f.i + COLUMNS, list.length - 1) });
+				else if (f.g + 1 < cards.length)
+					setFocus({ zone: 'card', g: f.g + 1, i: Math.min(col, cards[f.g + 1].length - 1) });
+			} else if (dir === 'up') {
+				if (row > 0) setFocus({ zone: 'card', g: f.g, i: f.i - COLUMNS });
+				else if (f.g > 0) {
+					var above = cards[f.g - 1];
+					var start = Math.floor((above.length - 1) / COLUMNS) * COLUMNS;
+					setFocus({ zone: 'card', g: f.g - 1, i: Math.min(start + col, above.length - 1) });
+				} else if (memoryMainEl) setFocus({ zone: 'memory' });
+			}
+		} else if (f.zone === 'year') {
+			if (dir === 'up' && f.g > 0) setFocus({ zone: 'year', g: f.g - 1 });
+			else if (dir === 'down' && f.g + 1 < yearButtons.length) setFocus({ zone: 'year', g: f.g + 1 });
+			else if (dir === 'right') {
+				var back = returnTo[f.g];
+				delete returnTo[f.g];
+				if (back !== undefined) setFocus({ zone: 'card', g: f.g, i: back });
+				else if (f.g === 0 && memoryMainEl) setFocus({ zone: 'memory' });
+				else setFocus({ zone: 'card', g: f.g, i: 0 });
+			}
+		} else if (f.zone === 'memory') {
+			if (dir === 'right' && memoryAnotherEl) setFocus({ zone: 'another' });
+			else if (dir === 'down') setFocus({ zone: 'card', g: 0, i: 0 });
+			else if (dir === 'left') setFocus({ zone: 'year', g: 0 });
+		} else if (f.zone === 'another') {
+			if (dir === 'left') setFocus({ zone: 'memory' });
+			else if (dir === 'down') setFocus({ zone: 'card', g: 0, i: Math.min(COLUMNS - 1, cards[0].length - 1) });
+		}
+	}
+
+	function enterHome() {
+		var f = focus;
+		if (!f) return;
+		if (f.zone === 'card') openVideo(groups[f.g].videos[f.i]);
+		else if (f.zone === 'memory') openVideo(memories[memoryIndex].video);
+		else if (f.zone === 'another') {
+			showMemory((memoryIndex + 1) % memories.length);
+			setFocus({ zone: 'another' });
+		} else if (f.zone === 'year') {
+			var back = returnTo[f.g];
+			delete returnTo[f.g];
+			setFocus(back !== undefined ? { zone: 'card', g: f.g, i: back } : { zone: 'card', g: f.g, i: 0 });
+		}
+	}
+
+	// ---------- Video screen (src/lib/components/tv/TvVideo.svelte) ----------
+
+	var player = null;
+
+	function sendCommand(func, args) {
+		if (!player || !player.frame.contentWindow) return;
+		player.frame.contentWindow.postMessage(
+			JSON.stringify({ event: 'command', func: func, args: args || [], id: 'page', channel: 'widget' }),
+			'*'
+		);
+	}
+
+	// cc_load_policy=0 is only a hint, so unload the captions whenever playing starts.
+	function hideCaptions() {
+		sendCommand('unloadModule', ['captions']);
+		sendCommand('unloadModule', ['cc']);
+	}
+
+	function position() {
+		var p = player;
+		var t = p.time;
+		if (p.state === 1 && p.at) t += (Date.now() - p.at) / 1000;
+		var d = p.duration;
+		return d ? Math.min(Math.max(t, 0), d) : Math.max(t, 0);
+	}
+
+	function revealTime() {
+		player.showTimeUntil = Date.now() + SHOW_TIME_MS;
+		drawPlayer();
+	}
+
+	function drawPlayer() {
+		var p = player;
+		if (!p) return;
+		var started = p.started;
+		var state = started ? p.state : -1;
+		p.cover.className = 'cover' + (state === -1 || state === 0 ? ' dark' : state === 2 ? ' paused' : '');
+		p.coverThumb.hidden = !((!started || p.state === 0) && p.coverThumb.src);
+		p.pauseIcon.hidden = !(started && p.state === 2);
+		var showTime = p.state !== 1 || Date.now() < p.showTimeUntil;
+		p.progress.className = 'progress' + (showTime ? '' : ' quiet');
+		var now = position();
+		p.times.hidden = !p.duration;
+		p.timeNow.textContent = clock(now);
+		p.timeTotal.textContent = clock(p.duration);
+		p.fill.style.width = p.duration ? (now / p.duration) * 100 + '%' : '0%';
+		videoEl.classList.toggle('expanded', p.expanded);
+	}
+
+	function playerInfo(data) {
+		var msg = data;
+		if (typeof data === 'string') {
+			try {
+				msg = JSON.parse(data);
+			} catch (e) {
+				return null;
+			}
+		}
+		if (!msg || typeof msg !== 'object') return null;
+		if (msg.event === 'onStateChange' && typeof msg.info === 'number') {
+			return { state: msg.info, time: null, duration: null };
+		}
+		if ((msg.event === 'infoDelivery' || msg.event === 'initialDelivery') && msg.info && typeof msg.info === 'object') {
+			var info = msg.info;
+			return {
+				state: typeof info.playerState === 'number' ? info.playerState : null,
+				time: typeof info.currentTime === 'number' ? info.currentTime : null,
+				duration: typeof info.duration === 'number' && info.duration > 0 ? info.duration : null
+			};
+		}
+		return null;
+	}
+
+	function onPlayerState(state) {
+		var p = player;
+		var was = p.state;
+		p.state = state;
+		if (state === 1) {
+			p.started = true;
+			if (was !== 1) revealTime();
+			hideCaptions();
+			if (!p.expandTimer && !p.expanded) {
+				p.expandTimer = setTimeout(function () {
+					p.expandTimer = null;
+					p.expanded = true;
+					drawPlayer();
+				}, EXPAND_AFTER_MS);
+			}
+		} else if (state === 2 || state === 0) {
+			clearTimeout(p.expandTimer);
+			p.expandTimer = null;
+			p.expanded = false;
+		}
+		drawPlayer();
+	}
+
+	function onPlayerTime(time, duration) {
+		var p = player;
+		if (duration) p.duration = duration;
+		if (time === null) return;
+		// It is moving: from here on a pause is the viewer's.
+		if (time > 0.5) clearInterval(p.starter);
+		if (Math.abs(time - position()) > JUMP_S) p.showTimeUntil = Date.now() + SHOW_TIME_MS;
+		p.time = time;
+		p.at = Date.now();
+		drawPlayer();
+	}
+
+	window.addEventListener('message', function (e) {
+		if (!player || e.source !== player.frame.contentWindow || YOUTUBE.indexOf(e.origin) < 0) return;
+		player.heard = true;
+		var info = playerInfo(e.data);
+		if (!info) return;
+		if (info.time !== null || info.duration !== null) onPlayerTime(info.time, info.duration);
+		if (info.state !== null) onPlayerState(info.state);
+	});
+
+	function openVideo(video) {
+		closeVideo();
+		videoEl.innerHTML = '';
+		videoEl.className = 'video';
+
+		var box = el('div', 'player-box');
+		var frameBox = el('div', 'player');
+		var frame = el('iframe');
+		frame.setAttribute('allow', 'autoplay');
+		frame.setAttribute('tabindex', '-1');
+		frame.title = video.title;
+		// YouTube's own controls, logo, info cards and related videos are off;
+		// the remote drives the player and this page draws the progress.
+		frame.src =
+			'https://www.youtube-nocookie.com/embed/' +
+			encodeURIComponent(video.id) +
+			'?autoplay=1&enablejsapi=1&cc_load_policy=0&controls=0&disablekb=1&fs=0&rel=0&iv_load_policy=3&playsinline=1&origin=' +
+			encodeURIComponent(location.origin);
+		frameBox.appendChild(frame);
+
+		var cover = el('div', 'cover dark');
+		var coverThumb = el('img', 'cover-thumb');
+		coverThumb.alt = '';
+		var url = thumbnailUrl(video);
+		if (url) coverThumb.src = url;
+		var pauseIcon = el('span', 'pause-icon');
+		pauseIcon.appendChild(el('i'));
+		pauseIcon.appendChild(el('i'));
+		var progress = el('div', 'progress');
+		var times = el('div', 'times');
+		var timeNow = el('span');
+		var timeTotal = el('span');
+		times.appendChild(timeNow);
+		times.appendChild(timeTotal);
+		var track = el('div', 'track');
+		var fill = el('div', 'fill');
+		track.appendChild(fill);
+		progress.appendChild(times);
+		progress.appendChild(track);
+		cover.appendChild(coverThumb);
+		cover.appendChild(pauseIcon);
+		cover.appendChild(progress);
+		frameBox.appendChild(cover);
+		box.appendChild(frameBox);
+		videoEl.appendChild(box);
+
+		var details = el('div', 'details');
+		details.appendChild(el('h1', 'title', video.title));
+		var meta = video.videoDate
+			? 'Filmed ' + formatFilmed(video.videoDate, true)
+			: 'Uploaded ' + formatUploaded(video.uploadDate, true);
+		if (video.duration) meta += ' · ' + video.duration;
+		details.appendChild(el('div', 'meta', meta));
+		var playlists = video.playlists || [];
+		var tags = video.tags || [];
+		if (playlists.length || tags.length) {
+			var tagBox = el('div', 'tags');
+			playlists.forEach(function (p) {
+				tagBox.appendChild(el('span', 'tag accent', p.title));
+			});
+			tags.forEach(function (t) {
+				tagBox.appendChild(el('span', 'tag', '#' + t));
+			});
+			details.appendChild(tagBox);
+		}
+		if (video.description) details.appendChild(el('p', 'description', video.description));
+		videoEl.appendChild(details);
+
+		player = {
+			video: video,
+			frame: frame,
+			cover: cover,
+			coverThumb: coverThumb,
+			pauseIcon: pauseIcon,
+			progress: progress,
+			times: times,
+			timeNow: timeNow,
+			timeTotal: timeTotal,
+			fill: fill,
+			state: -1, // -1 not started, 0 ended, 1 playing, 2 paused, 3 buffering
+			started: false,
+			time: 0,
+			at: 0,
+			duration: parseDuration(video.duration),
+			showTimeUntil: 0,
+			expanded: false,
+			expandTimer: null,
+			heard: false,
+			listenTimer: null,
+			starter: null,
+			ticker: null
+		};
+		var p = player;
+
+		// Ask the embed to start sending events; retry until it answers.
+		var tries = 0;
+		function listen() {
+			if (player !== p || p.heard || tries >= 20) return;
+			tries++;
+			if (frame.contentWindow) {
+				frame.contentWindow.postMessage(
+					JSON.stringify({ event: 'listening', id: 'page', channel: 'widget' }),
+					'*'
+				);
+			}
+			p.listenTimer = setTimeout(listen, 500);
+		}
+		frame.addEventListener('load', function () {
+			clearTimeout(p.listenTimer);
+			p.heard = false;
+			tries = 0;
+			listen();
+			// Keep the remote's keys on this page, not in the player.
+			setTimeout(function () {
+				document.body.focus();
+			}, 0);
+		});
+
+		var startTries = 0;
+		p.starter = setInterval(function () {
+			if (p.state !== 1) sendCommand('playVideo');
+			if (++startTries >= START_TRIES) clearInterval(p.starter);
+		}, START_RETRY_MS);
+		// Move the progress between the player's reports.
+		p.ticker = setInterval(function () {
+			if (p.state === 1) drawPlayer();
+		}, 250);
+
+		homeEl.hidden = true;
+		videoEl.hidden = false;
+		drawPlayer();
+	}
+
+	function closeVideo() {
+		if (!player) return;
+		clearInterval(player.starter);
+		clearInterval(player.ticker);
+		clearTimeout(player.expandTimer);
+		clearTimeout(player.listenTimer);
+		player.frame.src = 'about:blank';
+		player = null;
+		videoEl.hidden = true;
+		videoEl.innerHTML = '';
+		homeEl.hidden = false;
+		// The grid was hidden, so put the highlighted card back on screen.
+		if (focus) setFocus(focus);
+		loadImagesNear();
+	}
+
+	function togglePlay() {
+		if (!player) return;
+		sendCommand(player.state === 1 || player.state === 3 ? 'pauseVideo' : 'playVideo');
+	}
+
+	function seek(seconds) {
+		var p = player;
+		if (!p) return;
+		var to = position() + seconds;
+		if (p.duration) to = Math.min(to, p.duration - 1);
+		to = Math.max(0, to);
+		sendCommand('seekTo', [to, true]);
+		p.time = to;
+		p.at = Date.now();
+		revealTime();
+	}
+
+	// ---------- Remote ----------
+
+	function exitApp() {
+		try {
+			window.tizen.application.getCurrentApplication().exit();
+		} catch (e) {
+			// Not in the Samsung app (a computer browser): nothing to leave.
+		}
+	}
+
+	function registerMediaKeys() {
+		var input = window.tizen && window.tizen.tvinputdevice;
+		if (!input) return;
+		['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind'].forEach(
+			function (name) {
+				try {
+					input.registerKey(name);
+				} catch (e) {
+					// This TV has no such key.
+				}
+			}
+		);
+	}
+
+	document.addEventListener(
+		'keydown',
+		function (e) {
+			var code = e.keyCode;
+			var handled = true;
+			if (player) {
+				if (code === KEY.LEFT || code === KEY.REWIND) seek(-SEEK_S);
+				else if (code === KEY.RIGHT || code === KEY.FAST_FORWARD) seek(SEEK_S);
+				else if (code === KEY.ENTER || code === KEY.SPACE || code === KEY.PLAY_PAUSE) togglePlay();
+				else if (code === KEY.PLAY) sendCommand('playVideo');
+				else if (code === KEY.PAUSE) sendCommand('pauseVideo');
+				else if (code === KEY.UP || code === KEY.DOWN) revealTime();
+				else if (code === KEY.BACK || code === KEY.ESCAPE || code === KEY.BACKSPACE || code === KEY.STOP)
+					closeVideo();
+				else handled = false;
+			} else {
+				if (code === KEY.LEFT) moveHome('left');
+				else if (code === KEY.RIGHT) moveHome('right');
+				else if (code === KEY.UP) moveHome('up');
+				else if (code === KEY.DOWN) moveHome('down');
+				else if (code === KEY.ENTER) enterHome();
+				else if (code === KEY.BACK) exitApp();
+				else handled = false;
+			}
+			if (handled) e.preventDefault();
+		},
+		true
+	);
+
+	// If the player takes focus, the remote's keys go to YouTube: take it back.
+	window.addEventListener('blur', function () {
+		setTimeout(function () {
+			if (document.activeElement && document.activeElement.tagName === 'IFRAME') {
+				document.activeElement.blur();
+				document.body.focus();
+			}
+		}, 0);
+	});
+
+	scrollEl.addEventListener('scroll', function () {
+		updateCurrentYear();
+		loadImagesNear();
+	});
+
+	// ---------- Start ----------
+
+	function showError(text) {
+		messageEl.textContent = text;
+		messageEl.className = 'message error';
+	}
+
+	function getJSON(url, done, fail) {
+		var xhr = new XMLHttpRequest();
+		xhr.open('GET', url + (url.indexOf('?') < 0 ? '?' : '&') + 't=' + Date.now());
+		xhr.onload = function () {
+			if (xhr.status !== 200) return fail('HTTP ' + xhr.status);
+			try {
+				done(JSON.parse(xhr.responseText));
+			} catch (e) {
+				fail(String(e));
+			}
+		};
+		xhr.onerror = function () {
+			fail('network error');
+		};
+		xhr.send();
+	}
+
+	// This page sits in each site's folder (/samsung-tv/, /work/samsung-tv/).
+	var siteBase = location.pathname.replace(/\/samsung-tv\/.*$/, '');
+
+	// The site's name, from the list of sites at the top of the domain.
+	getJSON(
+		'/sites.json',
+		function (sites) {
+			var name = 'Videos';
+			sites.forEach(function (site) {
+				if ((site.path || '') === siteBase) name = site.title;
+			});
+			document.getElementById('site-name').textContent = name;
+			document.title = name;
+		},
+		function () {
+			document.getElementById('site-name').textContent = 'Videos';
+		}
+	);
+
+	registerMediaKeys();
+	document.body.focus();
+	getJSON(
+		siteBase + '/videos.json',
+		renderHome,
+		function (why) {
+			showError('Could not load the videos (' + why + ').');
+		}
+	);
+})();
