@@ -114,10 +114,16 @@ def update_body(current, title, description, date):
     return body
 
 
-def pending(metadata, applied, family_dates):
-    """IDs whose wanted metadata differs from what was last sent."""
+def pending(metadata, applied, family_dates, include_unchecked=False):
+    """IDs whose wanted metadata differs from what was last sent.
+
+    Entries drafted from the file name alone ("basis": "title only") wait until
+    they have been checked against the video, unless include_unchecked.
+    """
     todo = []
     for video_id, entry in metadata.items():
+        if entry.get("basis") and not include_unchecked:
+            continue
         title, description, date = wanted(entry, family_dates, video_id)
         sent = applied.get(video_id, {})
         if (title, description, date) != (sent.get("title"), sent.get("description"), sent.get("date")):
@@ -136,10 +142,10 @@ def seconds_until_reset(now=None):
     return (tomorrow - now).total_seconds()
 
 
-def apply_all(youtube, metadata, family_dates):
+def apply_all(youtube, metadata, family_dates, include_unchecked=False):
     originals = read_json(ORIGINALS_FILE, {})
     applied = read_json(APPLIED_FILE, {})
-    todo = pending(metadata, applied, family_dates)
+    todo = pending(metadata, applied, family_dates, include_unchecked)
     print(f"{len(todo)} videos to update", flush=True)
     for number, video_id in enumerate(todo, 1):
         title, description, date = wanted(metadata[video_id], family_dates, video_id)
@@ -192,12 +198,14 @@ def main():
     parser.add_argument("--apply", action="store_true", help="change the videos on YouTube")
     parser.add_argument("--wait", action="store_true", help="when the daily quota runs out, wait for it and go on")
     parser.add_argument("--restore", metavar="ID", help="put this video's original metadata back")
+    parser.add_argument("--include-unchecked", action="store_true",
+                        help='also send entries marked "basis": "title only"')
     args = parser.parse_args()
     family_dates = {i for i, c in read_json(CORRECTIONS_FILE, {}).items() if c.get("date")}
     metadata = read_json(METADATA_FILE, {})
 
     if not args.apply and not args.restore:
-        todo = pending(metadata, read_json(APPLIED_FILE, {}), family_dates)
+        todo = pending(metadata, read_json(APPLIED_FILE, {}), family_dates, args.include_unchecked)
         for video_id in todo:
             title, _, date = wanted(metadata[video_id], family_dates, video_id)
             print(f"{video_id}  {date or '-':10}  {title or '(title kept)'}")
@@ -209,7 +217,7 @@ def main():
         return restore(youtube, args.restore)
     while True:
         try:
-            apply_all(youtube, metadata, family_dates)
+            apply_all(youtube, metadata, family_dates, args.include_unchecked)
             print("All done.")
             return
         except QuotaExceeded:

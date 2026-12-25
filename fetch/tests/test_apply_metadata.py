@@ -49,3 +49,10 @@ def test_pending_skips_what_was_already_sent():
 def test_seconds_until_reset_is_just_after_pacific_midnight():
     now = datetime.datetime(2026, 12, 25, 23, 0, tzinfo=am.PACIFIC)
     assert am.seconds_until_reset(now) == 70 * 60
+
+
+def test_pending_holds_title_only_entries():
+    from apply_metadata import pending
+    meta = {"a": {"title": "A"}, "b": {"title": "B", "basis": "title only"}}
+    assert pending(meta, {}, set()) == ["a"]
+    assert pending(meta, {}, set(), include_unchecked=True) == ["a", "b"]
