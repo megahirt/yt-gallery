@@ -9,10 +9,16 @@ const MONTH: Record<DateStyle, 'short' | 'long'> = { short: 'short', long: 'long
  * midnight UTC, so it must be read in UTC — reading it in local time shows the
  * previous day anywhere west of Greenwich.
  */
-export function formatFilmedDate(iso: string, style: DateStyle = 'short'): string {
-	return new Date(iso).toLocaleDateString('en-US', {
-		month: MONTH[style],
-		day: 'numeric',
+export function formatFilmedDate(
+	iso: string,
+	style: DateStyle = 'short',
+	precision: Video['date_precision'] = 'day'
+): string {
+	const date = new Date(iso);
+	if (precision === 'year') return String(date.getUTCFullYear());
+	return date.toLocaleDateString('en-US', {
+		month: MONTH[precision === 'month' ? 'long' : style],
+		...(precision === 'month' ? {} : { day: 'numeric' as const }),
 		year: 'numeric',
 		timeZone: 'UTC'
 	});
@@ -30,7 +36,7 @@ export function formatUploadDate(iso: string, style: DateStyle = 'short'): strin
 /** The date a video is shown under: when it was filmed, else when it was uploaded. */
 export function formatVideoDate(video: Video, style: DateStyle = 'short'): string {
 	return video.videoDate
-		? formatFilmedDate(video.videoDate, style)
+		? formatFilmedDate(video.videoDate, style, video.date_precision)
 		: formatUploadDate(video.uploadDate, style);
 }
 

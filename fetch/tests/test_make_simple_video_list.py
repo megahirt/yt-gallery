@@ -507,3 +507,59 @@ class TestCatalog:
 
         with pytest.raises(ValueError, match="unknown site"):
             msl.main()
+
+
+class TestApplyCollections:
+    def test_adds_collection_refs_in_order_and_drops_replaced_playlists(self):
+        from make_simple_video_list import apply_collections
+        videos = [
+            {"id": "a", "playlists": [{"id": "PL1", "title": "Koh Lipe 2022"}, {"id": "PL2", "title": "Other"}]},
+            {"id": "b", "playlists": []},
+        ]
+        collections = [{"id": "koh-lipe", "title": "Koh Lipe 2022", "kind": "trip", "description": "Islands.",
+                        "videos": ["b", "a", "missing"], "replaces": ["Koh Lipe 2022"]}]
+        apply_collections(videos, collections)
+        assert videos[0]["playlists"] == [
+            {"id": "PL2", "title": "Other"},
+            {"id": "c-koh-lipe", "title": "Koh Lipe 2022", "kind": "trip", "description": "Islands.", "position": 1},
+        ]
+        assert videos[1]["playlists"][0]["position"] == 0
+
+
+class TestApplyMetadata:
+    def video(self, **kw):
+        return {"id": "abc", "title": "old", "description": "family",
+                "videoDate": "2009-01-01T00:00:00Z", **kw}
+
+    def test_pending_entry_overrides_title_description_and_date(self):
+        from make_simple_video_list import apply_metadata
+        meta = {"abc": {"title": "New", "description": "Fun.", "date": "2009-07"}}
+        v = apply_metadata(self.video(), meta, {}, {}, set())
+        assert v["title"] == "New"
+        assert v["description"] == "Fun."
+        assert v["videoDate"] == "2009-07-01T00:00:00Z"
+        assert v["date_precision"] == "month"
+
+    def test_applied_entry_keeps_youtube_values_but_sets_precision(self):
+        from make_simple_video_list import apply_metadata
+        meta = {"abc": {"title": "New", "description": "Fun.", "date": "2009"}}
+        applied = {"abc": {"title": "New", "description": "Fun.", "date": "2009"}}
+        v = apply_metadata(self.video(title="Edited on YouTube"), meta, applied, {}, set())
+        assert v["title"] == "Edited on YouTube"
+        assert v["date_precision"] == "year"
+
+    def test_keep_flags_and_family_dates_are_respected(self):
+        from make_simple_video_list import apply_metadata
+        meta = {"abc": {"title": "New", "keep_title": True, "keep_description": True, "date": "2010"}}
+        v = apply_metadata(self.video(), meta, {}, {"abc": {"date": "2009-01-01"}}, set())
+        assert v["title"] == "old"
+        assert v["description"] == "family"
+        assert v["videoDate"] == "2009-01-01T00:00:00Z"
+        assert "date_precision" not in v
+
+    def test_year_only_upload_date_gets_year_precision(self):
+        from make_simple_video_list import apply_metadata
+        v = apply_metadata(self.video(), {}, {}, {}, {"abc"})
+        assert v["date_precision"] == "year"
+        v = apply_metadata(self.video(videoDate="2009-03-04T00:00:00Z"), {}, {}, {}, {"abc"})
+        assert "date_precision" not in v

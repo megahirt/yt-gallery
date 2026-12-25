@@ -97,8 +97,14 @@
 	// ---------- Dates (as in src/lib/dates.ts) ----------
 
 	// A recording date is a calendar day stored as midnight UTC: read it in UTC.
-	function formatFilmed(iso, long) {
-		return new Date(iso).toLocaleDateString('en-US', {
+	// precision 'year' or 'month' shows only what is known ("2009", "July 2009").
+	function formatFilmed(iso, long, precision) {
+		var date = new Date(iso);
+		if (precision === 'year') return String(date.getUTCFullYear());
+		if (precision === 'month') {
+			return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+		}
+		return date.toLocaleDateString('en-US', {
 			month: long ? 'long' : 'short',
 			day: 'numeric',
 			year: 'numeric',
@@ -115,7 +121,7 @@
 	}
 
 	function formatVideoDate(video, long) {
-		return video.videoDate ? formatFilmed(video.videoDate, long) : formatUploaded(video.uploadDate, long);
+		return video.videoDate ? formatFilmed(video.videoDate, long, video.date_precision) : formatUploaded(video.uploadDate, long);
 	}
 
 	function videoYear(video) {
@@ -738,7 +744,7 @@
 		var details = el('div', 'details');
 		details.appendChild(el('h1', 'title', video.title));
 		var meta = video.videoDate
-			? 'Filmed ' + formatFilmed(video.videoDate, true)
+			? 'Filmed ' + formatFilmed(video.videoDate, true, video.date_precision)
 			: 'Uploaded ' + formatUploaded(video.uploadDate, true);
 		if (video.duration) meta += ' · ' + video.duration;
 		details.appendChild(el('div', 'meta', meta));

@@ -25,7 +25,7 @@
 	let now = $state(Date.now());
 	let showTimeUntil = $state(0);
 
-	const filmed = $derived(video.videoDate ? formatFilmedDate(video.videoDate, 'long') : null);
+	const filmed = $derived(video.videoDate ? formatFilmedDate(video.videoDate, 'long', video.date_precision) : null);
 	const uploaded = $derived(formatUploadDate(video.uploadDate, 'long'));
 	const thumbnail = $derived(video.thumbnails.standard?.url ?? video.thumbnails.high?.url ?? null);
 	// YouTube's own controls, logo, info cards and related videos are off; the

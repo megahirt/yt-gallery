@@ -2,7 +2,8 @@
 	import { getContext } from 'svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import type { Video, PlaylistRef } from '$lib/types';
+	import type { Video } from '$lib/types';
+	import { buildCollections, groupByKind, yearRange } from '$lib/collections';
 	import { uploadYear, videoYear } from '$lib/dates';
 	import Sidebar from '$lib/components/Sidebar.svelte';
 	import { SITE_NAME } from '$lib/config';
@@ -67,15 +68,15 @@
 		syncUrl();
 	});
 
-	const collections = $derived.by<PlaylistRef[]>(() => {
-		const map = new Map<string, PlaylistRef>();
-		for (const video of store.videos) {
-			for (const p of video.playlists) {
-				if (!map.has(p.id)) map.set(p.id, p);
-			}
-		}
-		return Array.from(map.values()).sort((a, b) => a.title.localeCompare(b.title));
-	});
+	const allCollections = $derived(buildCollections(store.videos));
+	const collectionGroups = $derived(groupByKind(allCollections));
+	const currentCollection = $derived(
+		selectedCollection ? (allCollections.find((c) => c.title === selectedCollection) ?? null) : null
+	);
+	// A catalog collection (a trip, a series) is shown in its own order.
+	const inCollectionOrder = $derived(
+		!!currentCollection && currentCollection.kind !== 'playlist' && !searchQuery.trim() && sortBy === 'videoDate'
+	);
 
 	const videoCounts = $derived.by<Map<string, number>>(() => {
 		const counts = new Map<string, number>();
@@ -105,7 +106,10 @@
 			);
 		}
 
-		if (sortBy === 'title') {
+		if (inCollectionOrder && currentCollection) {
+			const order = new Map(currentCollection.videos.map((v, i) => [v.id, i]));
+			result = [...result].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+		} else if (sortBy === 'title') {
 			result = [...result].sort((a, b) => a.title.localeCompare(b.title));
 		} else if (sortBy === 'uploadDate') {
 			result = [...result].sort(
@@ -125,7 +129,7 @@
 	type YearGroup = { year: number; videos: Video[] };
 
 	const videoGroups = $derived.by<YearGroup[] | null>(() => {
-		if (sortBy === 'title') return null;
+		if (sortBy === 'title' || inCollectionOrder) return null;
 
 		const map = new Map<number, Video[]>();
 		for (const video of filteredVideos) {
@@ -173,7 +177,7 @@
 			: '-translate-x-full'}"
 	>
 		<Sidebar
-			{collections}
+			groups={collectionGroups}
 			bind:selectedCollection
 			bind:sortBy
 			{videoCounts}
@@ -243,13 +247,21 @@
 			{/if}
 
 			<div class="p-4">
+				{#if currentCollection && !searchQuery.trim()}
+					<div class="collection-head mb-4">
+						<p class="collection-years">{yearRange(currentCollection.years)} · {currentCollection.videos.length} videos</p>
+						{#if currentCollection.description}
+							<p class="collection-desc">{currentCollection.description}</p>
+						{/if}
+					</div>
+				{/if}
 				{#if store.loading}
 					<p class="mt-8 text-center" style="color: var(--color-text-soft);">Loading videos...</p>
 				{:else if store.error}
 					<p class="mt-8 text-center" style="color: var(--color-accent);">{store.error}</p>
 				{:else if filteredVideos.length === 0}
 					<p class="mt-8 text-center" style="color: var(--color-text-soft);">No videos found.</p>
-				{:else if sortBy === 'title'}
+				{:else if sortBy === 'title' || inCollectionOrder}
 					<div class={gridClass}>
 						{#each filteredVideos as video (video.id)}
 							<VideoCard {video} {density} />
@@ -275,3 +287,20 @@
 	</div>
 </div>
 {/if}
+
+<style>
+	.collection-head {
+		max-width: 70ch;
+	}
+	.collection-years {
+		font-size: var(--text-small);
+		color: var(--color-accent);
+		font-weight: 500;
+	}
+	.collection-desc {
+		margin-top: 4px;
+		color: var(--color-text-soft);
+		font-size: var(--text-small);
+		line-height: 1.5;
+	}
+</style>

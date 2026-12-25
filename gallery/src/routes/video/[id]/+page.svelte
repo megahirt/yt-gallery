@@ -25,7 +25,7 @@
 	const uploadDate = $derived(video ? formatUploadDate(video.uploadDate, 'long') : '');
 
 	const videoDateFormatted = $derived(
-		video?.videoDate ? formatFilmedDate(video.videoDate, 'long') : null
+		video?.videoDate ? formatFilmedDate(video.videoDate, 'long', video.date_precision) : null
 	);
 
 	const sortTime = videoTime;

@@ -1,5 +1,6 @@
 <script lang="ts">
-	import type { PlaylistRef } from '$lib/types';
+	import { base } from '$app/paths';
+	import type { KindGroup } from '$lib/collections';
 	import { SITE_NAME } from '$lib/config';
 	import { PUBLIC_BUILD_VERSION } from '$env/static/public';
 	import SiteSwitcher from './SiteSwitcher.svelte';
@@ -7,13 +8,13 @@
 	const version = PUBLIC_BUILD_VERSION || 'dev';
 
 	let {
-		collections,
+		groups,
 		selectedCollection = $bindable<string | null>(null),
 		sortBy = $bindable<'videoDate' | 'uploadDate' | 'title'>('videoDate'),
 		videoCounts,
 		totalCount
 	}: {
-		collections: PlaylistRef[];
+		groups: KindGroup[];
 		selectedCollection: string | null;
 		sortBy: 'videoDate' | 'uploadDate' | 'title';
 		videoCounts: Map<string, number>;
@@ -62,14 +63,29 @@
 				<span class="count">{totalCount}</span>
 			</button>
 
-			{#each collections as collection (collection.id)}
-				<button
-					onclick={() => (selectedCollection = collection.title)}
-					class="nav-item {selectedCollection === collection.title ? 'active' : ''} flex w-full items-center justify-between"
-				>
-					<span class="truncate">{collection.title}</span>
-					<span class="count ml-2 shrink-0">{videoCounts.get(collection.title) ?? 0}</span>
-				</button>
+			<a href="{base}/collections" class="nav-item browse flex w-full items-center gap-2">
+				<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
+					<path d="M3 4a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1V4zm8 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V4zm-8 8a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1v-4zm8 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z" />
+				</svg>
+				Browse collections
+			</a>
+
+			{#each groups as group (group.kind)}
+				<details class="kind" open={groups.length === 1 || group.collections.some((c) => c.title === selectedCollection)}>
+					<summary class="kind-label flex items-center">
+						<span class="flex-1 text-left">{group.label}</span>
+						<span class="count">{group.collections.length}</span>
+					</summary>
+					{#each group.collections as collection (collection.id)}
+						<button
+							onclick={() => (selectedCollection = collection.title)}
+							class="nav-item {selectedCollection === collection.title ? 'active' : ''} flex w-full items-center justify-between"
+						>
+							<span class="truncate">{collection.title}</span>
+							<span class="count ml-2 shrink-0">{videoCounts.get(collection.title) ?? 0}</span>
+						</button>
+					{/each}
+				</details>
 			{/each}
 		</nav>
 	</div>
@@ -156,6 +172,42 @@
 		background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 		color: var(--color-accent);
 		font-weight: 500;
+	}
+
+	.kind {
+		margin-top: var(--space-1);
+	}
+	.kind-label {
+		cursor: pointer;
+		list-style: none;
+		padding: 6px 10px;
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--color-text-soft);
+		border-radius: var(--radius-sm);
+	}
+	.kind-label::-webkit-details-marker {
+		display: none;
+	}
+	.kind-label::before {
+		content: '▸';
+		margin-right: 6px;
+		display: inline-block;
+		transition: transform var(--transition-fast);
+	}
+	.kind[open] > .kind-label::before {
+		transform: rotate(90deg);
+	}
+	.kind-label:hover {
+		background: var(--color-surface-alt);
+	}
+	.kind .nav-item {
+		padding-left: 24px;
+	}
+	.browse {
+		color: var(--color-accent);
 	}
 
 	.count {

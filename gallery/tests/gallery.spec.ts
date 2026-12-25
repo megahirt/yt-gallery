@@ -455,3 +455,61 @@ test.describe('Site switcher', () => {
 		await expect(page.getByRole('navigation', { name: 'Switch site' })).toHaveCount(0);
 	});
 });
+
+// ---------------------------------------------------------------------------
+// Catalog collections (kinds, order, browse page) and partial dates
+// ---------------------------------------------------------------------------
+
+test.describe('Catalog collections', () => {
+	const trip = (position: number) => ({
+		id: 'c-beach-2023',
+		title: 'Beach 2023',
+		kind: 'trip',
+		description: 'A week at the beach.',
+		position,
+	});
+	const withCollections = sampleVideos.map((v) => {
+		if (v.id === 'vacationVid1') return { ...v, playlists: [...v.playlists, trip(1)] };
+		if (v.id === 'birthdayVid2') return { ...v, playlists: [...v.playlists, trip(0)] };
+		return v;
+	});
+
+	test.beforeEach(async ({ page }) => {
+		await mockVideos(page, withCollections);
+	});
+
+	test('sidebar groups collections by kind; opening a group shows them', async ({ page }) => {
+		await page.goto('/');
+		const group = page.locator('summary', { hasText: 'Trips & vacations' });
+		await expect(group).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Beach 2023' })).toBeHidden();
+		await group.click();
+		await page.getByRole('button', { name: 'Beach 2023' }).click();
+		await expect(page.getByText('A week at the beach.')).toBeVisible();
+	});
+
+	test('a catalog collection keeps its own order, not newest first', async ({ page }) => {
+		await page.goto('/?collection=Beach+2023');
+		const cards = page.locator('.grid [role="button"]');
+		await expect(cards).toHaveCount(2);
+		await expect(cards.nth(0)).toContainText("Grandma's Birthday Party");
+		await expect(cards.nth(1)).toContainText('Family Vacation 2023');
+	});
+
+	test('the browse page lists collections and links to them', async ({ page }) => {
+		await page.goto('/collections');
+		await expect(page.getByRole('heading', { name: 'Trips & vacations' })).toBeVisible();
+		await page.getByRole('link', { name: /Beach 2023/ }).click();
+		await expect(page).toHaveURL(/collection=Beach/);
+		await expect(page.locator('.grid [role="button"]')).toHaveCount(2);
+	});
+
+	test('a date known only to the month shows month and year', async ({ page }) => {
+		const monthOnly = sampleVideos.map((v) =>
+			v.id === 'vacationVid1' ? { ...v, videoDate: '2023-07-01T00:00:00Z', date_precision: 'month' } : v
+		);
+		await mockVideos(page, monthOnly);
+		await page.goto('/');
+		await expect(page.locator('.grid').getByText('July 2023')).toBeVisible();
+	});
+});

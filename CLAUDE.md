@@ -40,6 +40,8 @@ uv run prepare_uploads.py        # Batch folders of links (15 each, YouTube Stud
 uv run set_upload_details.py     # After each Studio batch (fetch, export_file_names, match_local_files first): tidy title, recording date (file name, holidays, file date unless it is a DVD export day, else year only) and unlisted for the new uploads; --apply; --fix-dates redoes dates after a rule change; --skip ID ... leaves videos out; titles and dates given by the family go in catalog/upload_corrections.json and win; dates kept in catalog/upload_dates.csv
 uv run cut_sections.py "<file>" ...  # Local page (127.0.0.1:8767) to mark sections to leave out of a folder video (e.g. one YouTube removed); --apply makes edited MP4 copies in ~/Desktop/to-upload/edited/ (originals untouched; marks in catalog/cuts.json)
 uv run download_originals.py     # Best-quality copies of family videos missing from the folders → <family folder>/<year>/downloaded/ (--to-originals: fetch/originals/<year>/, gitignored)
+uv run transcribe_media.py [ID ...]  # Full-length transcripts of media/ (whisper.cpp) → transcripts/<id>.txt (gitignored); skips ones already done
+uv run apply_metadata.py         # Push catalog/metadata.json (new titles, descriptions, dates) to YouTube: dry run; --apply; --wait carries on across days (≈190 updates/day); --restore ID (originals in catalog/original_metadata.json)
 uv run pytest tests/             # Unit tests (mock all Google APIs)
 ```
 
@@ -101,7 +103,9 @@ Uses `uv` for Python (3.14) and `npm` for the gallery.
 - `ssr = false` + `prerender = true` in `+layout.ts` — client-side SPA that fetches `/videos.json` at runtime via `fetch('/videos.json', { cache: 'no-store' })`
 - Skeleton UI v4 + Tailwind CSS v4. The Cerberus theme is imported in `app.css` but is NOT activated via a `data-theme` attribute — the site uses custom CSS variables in `:root` for a pure light layout (`--gallery-bg`, `--sidebar-bg`, `--card-bg`, `--accent`, etc.)
 - Layout is a **sidebar (240px) + main content**, defined in `+page.svelte` (NOT in `+layout.svelte`)
-- Routes: `/` gallery, `/video/[id]` detail page, `/admin` standalone (its own layout)
+- Routes: `/` gallery, `/video/[id]` detail page, `/collections` browse page (cards per collection, grouped by kind), `/admin` standalone (its own layout)
+- Collections: `catalog/collections.json` (private) lists collections `{id, title, kind, description, videos: [ordered ids], replaces: [YouTube playlist titles]}`. `make_simple_video_list.py` publishes each as a playlist ref `{id: "c-<id>", title, kind, description, position}` on its videos and drops the playlists it replaces. `src/lib/collections.ts` builds and groups them (`KINDS` order; plain YouTube playlists are kind `playlist`); the sidebar shows one collapsible group per kind. A selected catalog collection is listed in its own order (no year headings) while sorted by video date and not searching
+- Metadata overlay: `catalog/metadata.json` holds new titles, descriptions and dates (`"2009"`, `"2009-07"` or a full day). `make_simple_video_list.py` shows entries not yet sent to YouTube (`catalog/metadata_applied.json`) right away and always sets `date_precision`; `formatFilmed` (and the Samsung TV copy) show "2009" or "July 2009" for year- or month-only dates
 - `+layout.svelte` is minimal — it loads the video store once via `$effect` and provides it via Svelte context with `setContext('videoStore', ...)`
 - Dynamic route `/video/[id]/+page.ts` requires `export const prerender = false` (the `404.html` SPA shell handles routing at runtime)
 - Search filters across title, description, tags, and playlist names

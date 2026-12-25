@@ -5,6 +5,7 @@ rest) plus sites.json, the list of sites the gallery's site switcher shows.
 See MAPPINGS.md for the full field mapping reference.
 """
 
+import csv
 import json
 import os
 import re
@@ -24,7 +25,18 @@ PRIVATE_FILE = HERE / "videos_private.json"
 CATALOG_FILE = HERE / "catalog" / "catalog.json"
 # Only these catalog fields are copied into the published video lists.
 # Anything else in the catalog stays private.
-CATALOG_FIELDS = ("site", "people", "places", "summary")
+CATALOG_FIELDS = ("site", "people", "places", "summary", "date_precision")
+# Collections the family browses by (trips, series, people growing up, ...),
+# kept in the catalog because YouTube playlists can't hold this many cheaply.
+# A list of {"id", "title", "description", "kind", "videos": [ids in order],
+# "replaces": [playlist titles it supersedes]}. Each one is published on the
+# videos it holds, alongside their YouTube playlists.
+COLLECTIONS_FILE = HERE / "catalog" / "collections.json"
+# New titles, descriptions and dates waiting to be sent to YouTube by
+# apply_metadata.py. The gallery shows them right away; once sent, YouTube's
+# own values (the same ones) are used. Dates set year-only when uploading are
+# listed in upload_dates.csv.
+UPLOAD_DATES_FILE = HERE / "catalog" / "upload_dates.csv"
 
 SITES_FILE = HERE / "sites.json"
 
@@ -103,6 +115,38 @@ def load_catalog():
     return json.loads(CATALOG_FILE.read_text())
 
 
+def load_collections():
+    """The catalog's collections, or [] if there are none."""
+    if not COLLECTIONS_FILE.exists():
+        return []
+    return json.loads(COLLECTIONS_FILE.read_text())
+
+
+def apply_collections(videos, collections):
+    """Add each collection to the playlists of the videos it holds.
+
+    A video's ref carries the collection's kind, description and its position
+    in the collection, so the gallery can group, describe and order them.
+    YouTube playlists a collection replaces are dropped from its videos.
+    """
+    by_id = {video["id"]: video for video in videos}
+    for collection in collections:
+        for position, video_id in enumerate(collection["videos"]):
+            video = by_id.get(video_id)
+            if video is None:
+                continue
+            replaced = set(collection.get("replaces", []))
+            video["playlists"] = [p for p in video["playlists"] if p["title"] not in replaced]
+            video["playlists"].append({
+                "id": f"c-{collection['id']}",
+                "title": collection["title"],
+                "kind": collection.get("kind", "other"),
+                "description": collection.get("description", ""),
+                "position": position,
+            })
+    return videos
+
+
 def apply_catalog(video, catalog):
     """Copy the published catalog fields for this video onto it.
 
@@ -112,6 +156,47 @@ def apply_catalog(video, catalog):
     for field in CATALOG_FIELDS:
         if entry.get(field):
             video[field] = entry[field]
+    return video
+
+
+def load_metadata():
+    """(metadata, applied, family_dates, year_only_ids) from the catalog; empty if absent."""
+    from apply_metadata import APPLIED_FILE, CORRECTIONS_FILE, METADATA_FILE, read_json
+
+    year_only = set()
+    if UPLOAD_DATES_FILE.exists():
+        with UPLOAD_DATES_FILE.open(newline="") as f:
+            year_only = {row["youtube_id"] for row in csv.DictReader(f)
+                         if "year only" in row.get("date_from", "")}
+    return (read_json(METADATA_FILE, {}), read_json(APPLIED_FILE, {}),
+            read_json(CORRECTIONS_FILE, {}), year_only)
+
+
+def apply_metadata(video, metadata, applied, family_dates, year_only):
+    """Show the catalog's new title, description and date before YouTube has them.
+
+    Also sets date_precision, so a date known only to the month or year is
+    shown as "July 2009" or "2009" rather than as the first of the month.
+    """
+    from apply_metadata import full_date, precision, wanted
+
+    video_id = video["id"]
+    entry = metadata.get(video_id)
+    if entry is not None:
+        title, description, date = wanted(entry, family_dates, video_id)
+        sent = applied.get(video_id, {})
+        if (title, description, date) != (sent.get("title"), sent.get("description"), sent.get("date")):
+            if title:
+                video["title"] = title
+            if description is not None:
+                video["description"] = description
+            if date:
+                video["videoDate"] = full_date(date)
+        if date:
+            video["date_precision"] = precision(date)
+            return video
+    if video_id in year_only and (video.get("videoDate") or "")[5:10] == "01-01":
+        video["date_precision"] = "year"
     return video
 
 
@@ -165,10 +250,12 @@ def main():
 
     membership_lookup = build_membership_lookup(playlists_full)
     catalog = load_catalog()
+    metadata = load_metadata()
     simplified = [
-        apply_catalog(simplify_video(item, membership_lookup), catalog)
+        apply_metadata(apply_catalog(simplify_video(item, membership_lookup), catalog), *metadata)
         for item in videos_full
     ]
+    apply_collections(simplified, load_collections())
 
     public = [v for v in simplified if v["privacyStatus"] != "private"]
     private = [v for v in simplified if v["privacyStatus"] == "private"]

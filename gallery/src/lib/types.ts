@@ -7,6 +7,11 @@ export interface Thumbnail {
 export interface PlaylistRef {
 	id: string;
 	title: string;
+	/** Catalog collections only: what sort of collection it is (see `$lib/collections`). */
+	kind?: string;
+	description?: string;
+	/** Catalog collections only: this video's place in the collection. */
+	position?: number;
 }
 
 export interface Video {
@@ -33,4 +38,6 @@ export interface Video {
 	people?: string[];
 	places?: string[];
 	summary?: string;
+	/** How much of `videoDate` is known; a missing value means the whole day. */
+	date_precision?: 'year' | 'month' | 'day';
 }
