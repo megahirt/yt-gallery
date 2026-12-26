@@ -94,8 +94,10 @@
 		playing = false;
 	});
 
+	// The standalone page of this video (scripts/share-pages.mjs). It is at the
+	// root of the domain, so the link doesn't tell which site it was copied on.
 	function copyLink() {
-		const url = `https://www.youtube.com/watch?v=${video?.id}`;
+		const url = `${location.origin}/v/${video?.id}`;
 		navigator.clipboard.writeText(url).then(() => {
 			copied = true;
 			setTimeout(() => (copied = false), 2000);
@@ -129,7 +131,7 @@
 
 			{#if video}
 				<div class="actions">
-					<button onclick={copyLink} class="action-btn" title="Copy link">
+					<button onclick={copyLink} class="action-btn" title="Copy a link that shows only this video">
 						{#if copied}
 							<svg class="h-4 w-4 icon-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 								<path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />

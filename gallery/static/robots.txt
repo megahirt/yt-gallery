@@ -1,5 +1,8 @@
 # This is a private family site. Pages carry a "noindex" meta tag, which a
 # crawler only sees if it is allowed to fetch the page, so pages stay
-# crawlable and only the data file is blocked.
+# crawlable and only the data files are blocked. Don't list any site's path here:
+# everyone can read this file.
 User-agent: *
 Disallow: /videos.json
+Disallow: /*/videos.json
+Disallow: /*/sites.json

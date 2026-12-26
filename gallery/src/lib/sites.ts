@@ -1,6 +1,7 @@
+import { base } from '$app/paths';
 import type { Video } from '$lib/types';
 
-/** A site as listed in /sites.json (see fetch/make_simple_video_list.py). */
+/** A site as listed in the main site's sites.json (see fetch/make_simple_video_list.py). */
 export type Site = { id: string; label: string; path: string; count: number };
 
 /**
@@ -9,7 +10,7 @@ export type Site = { id: string; label: string; path: string; count: number };
  */
 export async function loadSites(): Promise<Site[]> {
 	try {
-		const res = await fetch('/sites.json', { cache: 'no-store' });
+		const res = await fetch(`${base}/sites.json`, { cache: 'no-store' });
 		if (!res.ok) return [];
 		return ((await res.json()) as Site[]).filter((s) => s.count > 0);
 	} catch {

@@ -370,6 +370,15 @@ test.describe('Video detail page', () => {
 		expect(href).toContain('youtube.com/watch?v=vacationVid1');
 	});
 
+	test('"Copy link" copies the address of the page with only this video', async ({ page, context }) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await mockVideos(page);
+		await page.goto('/video/vacationVid1');
+		await page.getByRole('button', { name: 'Copy link' }).click();
+		await expect(page.getByText('Copied!')).toBeVisible();
+		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://localhost:5173/v/vacationVid1');
+	});
+
 	test('shows "Video not found" for unknown video ID', async ({ page }) => {
 		await mockVideos(page);
 		await page.goto('/video/nonexistent-id');

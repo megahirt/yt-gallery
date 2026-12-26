@@ -42,9 +42,14 @@ SITE_COLLECTIONS_FILE = HERE / "catalog" / "site_collections.json"
 UPLOAD_DATES_FILE = HERE / "catalog" / "upload_dates.csv"
 
 SITES_FILE = HERE / "sites.json"
+# Paths to use instead of the ones in SITES: {site id: "/path"}. The base site has
+# every family video and is protected only by an address nobody can guess, so its
+# real path must never appear in this public repo or in the public deploy logs.
+SITE_PATHS_FILE = HERE / "catalog" / "site_paths.json"
 
 # Every video has one home site (its `site`) and is always on it: work videos
-# on the work site, all the rest on the base site at the root of the domain.
+# on the work site, all the rest on the base site. The root of the domain only
+# shows a picture (gallery/scripts/root-pages.mjs).
 # The sites marked `picks` are picks of collections from there (see
 # SITE_COLLECTIONS_FILE). Each site gets its own output file, so a site's
 # published videos.json only lists its own videos.
@@ -52,7 +57,7 @@ SITES_FILE = HERE / "sites.json"
 # the others are self-contained under their path. `label` is the name in that
 # switcher, `title` the name shown at the top of the site itself.
 SITES = [
-    {"id": "family", "label": "All Family", "title": "MegaHirt Gallery", "path": ""},
+    {"id": "family", "label": "All Family", "title": "MegaHirt Gallery", "path": "/family"},
     {"id": "hirt", "label": "Hirt Family", "title": "Hirt Family Videos", "path": "/hirt", "picks": True},
     {"id": "barton", "label": "Barton Family", "title": "Barton Family Videos", "path": "/barton", "picks": True},
     {"id": "cousins", "label": "Cousins", "title": "Cousins Videos", "path": "/cousins", "picks": True},
@@ -67,6 +72,24 @@ PICK_SITES = [site["id"] for site in SITES if site.get("picks")]
 SITE_TAGS = {
     "work": ["work"],
 }
+
+
+def site_paths():
+    """{site id: path}, with the private paths from the catalog."""
+    paths = {site["id"]: site["path"] for site in SITES}
+    private = json.loads(SITE_PATHS_FILE.read_text()) if SITE_PATHS_FILE.exists() else {}
+    if os.environ.get("REQUIRE_CATALOG") and DEFAULT_SITE not in private:
+        raise ValueError(f"{SITE_PATHS_FILE.name} in the catalog has no path for the {DEFAULT_SITE} site")
+    paths.update(private)
+    # Messages leave the paths out: they end up in the public deploy logs.
+    if set(private) - {site["id"] for site in SITES}:
+        raise ValueError(f"{SITE_PATHS_FILE.name} names an unknown site")
+    if len(set(paths.values())) < len(paths):
+        raise ValueError(f"{SITE_PATHS_FILE.name}: two sites have the same path")
+    for site, path in paths.items():
+        if not re.fullmatch(r"/[a-z0-9][a-z0-9-]+", path):
+            raise ValueError(f"{SITE_PATHS_FILE.name}: the path of {site} must be like /some-name")
+    return paths
 
 
 def site_for(tags):
@@ -270,6 +293,8 @@ def simplify_video(item, membership_lookup):
         "thumbnails": {
             "high": high_thumb,
             "standard": standard_thumb,
+            # Widescreen; only there when the picture is big enough.
+            **({"maxres": thumbnails["maxres"]} if thumbnails.get("maxres") else {}),
         },
         "channelId": snippet["channelId"],
         "categoryId": snippet.get("categoryId"),
@@ -313,13 +338,14 @@ def main():
         raise ValueError(f"Catalog uses unknown site(s): {', '.join(unknown)}")
 
     video_sites = sites_for_videos(public, collections, placement)
+    paths = site_paths()
     site_list = []
     for site in SITES:
         site_videos = [video_for_site(v, site["id"], placement) for v in public if site["id"] in video_sites[v["id"]]]
         output_file = site_output_file(site["id"])
         output_file.write_text(json.dumps(site_videos, indent=2))
         print(f"Wrote {len(site_videos)} {site['id']} videos → {output_file}")
-        site_list.append({**{k: v for k, v in site.items() if k != "picks"},
+        site_list.append({**{k: v for k, v in site.items() if k != "picks"}, "path": paths[site["id"]],
                           "count": len(site_videos), "file": output_file.name})
 
     SITES_FILE.write_text(json.dumps(site_list, indent=2))

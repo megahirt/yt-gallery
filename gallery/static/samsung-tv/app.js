@@ -963,18 +963,14 @@
 		xhr.send();
 	}
 
-	// This page sits in each site's folder (/samsung-tv/, /work/samsung-tv/).
+	// This page sits in each site's folder (/<site>/samsung-tv/).
 	var siteBase = location.pathname.replace(/\/samsung-tv\/.*$/, '');
 
-	// The site's name, from the list of sites at the top of the domain.
+	// The site's name. Its own manifest has it, so no list of sites is needed.
 	getJSON(
-		'/sites.json',
-		function (sites) {
-			// The page at the top of the domain shows the default site, the first.
-			var name = !siteBase && sites.length ? sites[0].title : 'Videos';
-			sites.forEach(function (site) {
-				if ((site.path || '') === siteBase) name = site.title;
-			});
+		siteBase + '/manifest.webmanifest',
+		function (manifest) {
+			var name = manifest.name || 'Videos';
 			document.getElementById('site-name').textContent = name;
 			document.title = name;
 		},

@@ -99,7 +99,7 @@ jobs:
         run: npm ci
         working-directory: gallery
 
-      # Every site (family at /, the others under their path) is built into
+      # Every site is built under its own path into
       # gallery/build-sites and deployed as one Pages site.
       - name: Build all sites
         if: steps.fetch.outcome == 'success'
@@ -136,6 +136,17 @@ jobs:
         id: deployment_retry
         if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
+
+      - name: Delete the uploaded copy of the site
+        # Anyone signed in to GitHub can download a public repo's artifacts, and
+        # this one shows the private path of the main site.
+        if: always()
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+            --jq '.artifacts[] | select(.name == "github-pages") | .id' |
+            while read -r id; do gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id"; done
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Keep the schedule alive
         # GitHub disables scheduled workflows after 60 days without repo

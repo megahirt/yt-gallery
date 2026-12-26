@@ -219,6 +219,12 @@ class TestSimplifyVideo:
         # standard falls back to high when not present
         assert result["thumbnails"]["standard"] == THUMB_HIGH
 
+    def test_maxres_thumbnail_only_when_there_is_one(self):
+        item = make_raw_video(high_thumb=THUMB_HIGH)
+        assert "maxres" not in simplify_video(item, {})["thumbnails"]
+        item["snippet"]["thumbnails"]["maxres"] = THUMB_HIGH
+        assert simplify_video(item, {})["thumbnails"]["maxres"] == THUMB_HIGH
+
     def test_both_thumbnails_absent(self):
         raw = make_raw_video(high_thumb=None, standard_thumb=None)
         result = simplify_video(raw, {})
@@ -303,6 +309,7 @@ class TestMainIntegration:
         monkeypatch.setattr(msl, "OUTPUT_FILE", output_path)
         monkeypatch.setattr(msl, "PRIVATE_FILE", private_path)
         monkeypatch.setattr(msl, "SITES_FILE", tmp_path / "sites.json")
+        monkeypatch.setattr(msl, "SITE_PATHS_FILE", tmp_path / "site_paths.json")
 
         msl.main()
 
@@ -431,6 +438,7 @@ class TestSites:
         monkeypatch.setattr(msl, "OUTPUT_FILE", tmp_path / "videos.json")
         monkeypatch.setattr(msl, "PRIVATE_FILE", tmp_path / "videos_private.json")
         monkeypatch.setattr(msl, "SITES_FILE", tmp_path / "sites.json")
+        monkeypatch.setattr(msl, "SITE_PATHS_FILE", tmp_path / "site_paths.json")
 
         msl.main()
 
@@ -440,7 +448,7 @@ class TestSites:
         assert [v["id"] for v in work] == ["work1"]
 
         sites = {s["id"]: s for s in json.loads((tmp_path / "sites.json").read_text())}
-        assert sites["family"]["count"] == 1 and sites["family"]["path"] == ""
+        assert sites["family"]["count"] == 1 and sites["family"]["path"] == "/family"
         assert sites["work"]["count"] == 1 and sites["work"]["path"] == "/work"
         assert sites["work"]["file"] == "videos_work.json"
         assert sites["other"]["count"] == 0
@@ -449,6 +457,40 @@ class TestSites:
 # ---------------------------------------------------------------------------
 # Catalog
 # ---------------------------------------------------------------------------
+
+class TestSitePaths:
+    @pytest.fixture
+    def paths_file(self, tmp_path, monkeypatch):
+        import make_simple_video_list as msl
+
+        monkeypatch.setattr(msl, "SITE_PATHS_FILE", tmp_path / "site_paths.json")
+        monkeypatch.delenv("REQUIRE_CATALOG", raising=False)
+        return tmp_path / "site_paths.json"
+
+    def test_the_catalog_sets_the_private_path(self, paths_file):
+        import make_simple_video_list as msl
+
+        assert msl.site_paths()["family"] == "/family"
+        paths_file.write_text('{"family": "/quiet-example-12"}')
+        assert msl.site_paths()["family"] == "/quiet-example-12"
+        assert msl.site_paths()["work"] == "/work"
+
+    def test_the_deploy_needs_the_private_path(self, paths_file, monkeypatch):
+        import make_simple_video_list as msl
+
+        monkeypatch.setenv("REQUIRE_CATALOG", "1")
+        with pytest.raises(ValueError, match="no path for the family site"):
+            msl.site_paths()
+
+    @pytest.mark.parametrize("paths", ['{"family": ""}', '{"family": "/v"}', '{"family": "/hirt"}', '{"nope": "/abc"}'])
+    def test_bad_paths_are_refused_without_naming_them(self, paths_file, paths):
+        import make_simple_video_list as msl
+
+        paths_file.write_text(paths)
+        with pytest.raises(ValueError) as error:
+            msl.site_paths()
+        assert "/hirt" not in str(error.value)
+
 
 class TestCatalog:
     def test_missing_catalog_is_empty_locally(self, tmp_path, monkeypatch):
@@ -503,6 +545,7 @@ class TestCatalog:
         monkeypatch.setattr(msl, "OUTPUT_FILE", tmp_path / "videos.json")
         monkeypatch.setattr(msl, "PRIVATE_FILE", tmp_path / "videos_private.json")
         monkeypatch.setattr(msl, "SITES_FILE", tmp_path / "sites.json")
+        monkeypatch.setattr(msl, "SITE_PATHS_FILE", tmp_path / "site_paths.json")
         monkeypatch.setattr(msl, "CATALOG_FILE", tmp_path / "catalog.json")
 
         with pytest.raises(ValueError, match="unknown site"):

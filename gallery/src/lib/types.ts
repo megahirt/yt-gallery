@@ -27,6 +27,8 @@ export interface Video {
 	thumbnails: {
 		high: Thumbnail | null;
 		standard: Thumbnail | null;
+		/** 1280×720, when YouTube has it. */
+		maxres?: Thumbnail;
 	};
 	channelId: string;
 	categoryId: string | null;

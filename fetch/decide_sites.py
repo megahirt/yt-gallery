@@ -60,7 +60,7 @@ def state(videos, collections, placement):
         })
     return {
         "sites": [{
-            "id": site["id"], "label": site["label"], "path": site["path"] or "/", "base": site is BASE,
+            "id": site["id"], "label": site["label"], "path": msl.site_paths()[site["id"]], "base": site is BASE,
             "videos": sum(site["id"] in sites for sites in on.values()),
         } for site in [BASE, *PICKS]],
         "collections": cards,
