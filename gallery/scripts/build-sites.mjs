@@ -1,8 +1,9 @@
 // Builds every site into one folder that is deployed as a whole:
 //
-//   build-sites/                 the default site (family), served at /
-//   build-sites/work/            the "work" site, served at /work/
-//   build-sites/sites.json       the list the site switcher reads
+//   build-sites/                 the main site, served at /: starts with its own
+//                                videos and switches to any other site's
+//   build-sites/work/            the "work" site on its own, served at /work/, and so on
+//   build-sites/sites.json       the list the main site's switcher reads
 //   build-sites/404.html         picks the right site for an unknown path
 //
 // Usage:
@@ -14,7 +15,7 @@
 // from a deployed copy first; the deploy uses it when the YouTube fetch fails.
 //
 // A site without videos is not built (and so not offered by the switcher),
-// except the default site, which always is.
+// except the main site (the first in the list, with an empty path).
 
 import { execFileSync } from 'node:child_process';
 import {
@@ -102,11 +103,9 @@ function notFoundPage(paths) {
 
 if (liveUrl) await downloadLiveData();
 
-const allSites = JSON.parse(readFileSync(join(dataDir, 'sites.json'), 'utf8'));
-const defaultSite = allSites.find((site) => site.path === '');
-if (!defaultSite) throw new Error('sites.json has no site at the root path');
-// The default site first: the other sites are placed inside its folder.
-const sites = [defaultSite, ...allSites.filter((site) => site !== defaultSite && site.count > 0)];
+const [mainSite, ...otherSites] = JSON.parse(readFileSync(join(dataDir, 'sites.json'), 'utf8'));
+// The main site comes first: the others are placed inside its folder.
+const sites = [mainSite, ...otherSites.filter((site) => site.count > 0)];
 
 // static/videos.json is also the local development sample; put it back after.
 const savedVideos = existsSync(STATIC_VIDEOS) ? readFileSync(STATIC_VIDEOS) : null;
@@ -122,7 +121,7 @@ try {
 			env: {
 				...process.env,
 				BASE_PATH: site.path,
-				VITE_SITE_ID: site.id,
+				VITE_SITE_ID: site === mainSite ? 'main' : site.id,
 				VITE_SITE_NAME: site.title
 			}
 		});
@@ -130,6 +129,11 @@ try {
 		mkdirSync(dirname(target), { recursive: true });
 		cpSync(join(GALLERY, 'build'), target, { recursive: true });
 		renameSync(join(target, '404.html'), join(target, SHELL));
+		// Installed as an app, each site carries its own name.
+		const manifestFile = join(target, 'manifest.webmanifest');
+		const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+		if (site.path) Object.assign(manifest, { name: site.title, short_name: site.label });
+		writeFileSync(manifestFile, JSON.stringify(manifest, null, 2) + '\n');
 	}
 } finally {
 	if (savedVideos) writeFileSync(STATIC_VIDEOS, savedVideos);
@@ -139,6 +143,14 @@ try {
 writeFileSync(join(OUT, 'sites.json'), JSON.stringify(sites, null, 2) + '\n');
 writeFileSync(
 	join(OUT, '404.html'),
-	notFoundPage(sites.filter((site) => site.path).map((site) => site.path))
+	notFoundPage(sites.slice(1).map((site) => site.path))
+);
+// Crawlers only read the robots.txt at the root of the domain.
+writeFileSync(
+	join(OUT, 'robots.txt'),
+	readFileSync(join(GALLERY, 'static', 'robots.txt'), 'utf8').replace(
+		/^Disallow: .*$/m,
+		sites.map(({ path }) => `Disallow: ${path}/videos.json`).join('\n')
+	)
 );
 console.log(`\nBuilt ${sites.map((site) => site.id).join(', ')} → ${OUT}`);

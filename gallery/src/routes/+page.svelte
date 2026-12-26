@@ -8,6 +8,7 @@
 	import Sidebar from '$lib/components/Sidebar.svelte';
 	import { SITE_NAME } from '$lib/config';
 	import MemorySlot from '$lib/components/MemorySlot.svelte';
+	import { videoStore } from '$lib/stores/videos.svelte';
 	import SearchBar from '$lib/components/SearchBar.svelte';
 	import VideoCard from '$lib/components/VideoCard.svelte';
 	import TvHome from '$lib/components/tv/TvHome.svelte';
@@ -52,6 +53,9 @@
 		density !== 'medium'
 			? u.searchParams.set('density', density)
 			: u.searchParams.delete('density');
+		videoStore.chosenSite
+			? u.searchParams.set('site', videoStore.chosenSite.id)
+			: u.searchParams.delete('site');
 		const next = `${u.pathname}${u.search}${u.hash}`;
 		const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
 		if (next !== current) {
@@ -65,6 +69,9 @@
 		selectedCollection;
 		sortBy;
 		density;
+		// Until the videos are loaded, the address says which site to show.
+		if (store.loading) return;
+		videoStore.chosenSite;
 		syncUrl();
 	});
 
@@ -77,6 +84,20 @@
 	const inCollectionOrder = $derived(
 		!!currentCollection && currentCollection.kind !== 'playlist' && !searchQuery.trim() && sortBy === 'videoDate'
 	);
+
+	// A link may be to a collection that was renamed or is only on another site.
+	let linkedCollection = initParams.get('collection');
+	$effect(() => {
+		if (store.loading || store.error || !linkedCollection) return;
+		const title = linkedCollection;
+		linkedCollection = null;
+		if (allCollections.some((c) => c.title === title)) return;
+		const renamed = allCollections.find((c) => c.formerly.includes(title));
+		if (renamed) selectedCollection = renamed.title;
+		else {
+			void videoStore.showSiteWith((v) => v.playlists.some((p) => p.title === title));
+		}
+	});
 
 	const videoCounts = $derived.by<Map<string, number>>(() => {
 		const counts = new Map<string, number>();

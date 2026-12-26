@@ -1,67 +1,134 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { SITE_ID } from '$lib/config';
+	import { videoStore } from '$lib/stores/videos.svelte';
+	import type { Site } from '$lib/sites';
 
-	type Site = { id: string; label: string; path: string; count: number };
+	// On the main site: chooses which site's videos are shown. Hidden on the
+	// self-contained sites and without a site list (as in local development).
+	let { onswitch }: { onswitch?: () => void } = $props();
 
-	// sites.json sits at the root of the domain and lists every site with its
-	// path. Only sites that have videos are offered; with nothing to switch to
-	// (or no sites.json, as in local development) the switcher stays hidden.
-	let sites = $state<Site[]>([]);
+	let menu = $state<HTMLDetailsElement>();
 
-	onMount(async () => {
-		try {
-			const res = await fetch('/sites.json', { cache: 'no-store' });
-			if (!res.ok) return;
-			const all = (await res.json()) as Site[];
-			const shown = all.filter((s) => s.count > 0 || s.id === SITE_ID);
-			if (shown.length > 1) sites = shown;
-		} catch {
-			// No switcher without the site list.
-		}
-	});
+	const sites = $derived(videoStore.sites);
+	const current = $derived(videoStore.chosenSite ?? sites[0]);
+
+	function close() {
+		if (menu) menu.open = false;
+		menu?.querySelector('summary')?.focus();
+	}
+
+	function choose(site: Site) {
+		close();
+		if (site.id === current?.id) return;
+		onswitch?.();
+		void videoStore.showSite(site);
+	}
+
+	function closeOnEscape(event: KeyboardEvent) {
+		if (event.key === 'Escape' && menu?.open) close();
+	}
+
+	function closeOnClickOutside(event: MouseEvent) {
+		if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+	}
 </script>
 
-{#if sites.length > 0}
-	<nav class="switcher" aria-label="Switch site">
-		{#each sites as site (site.id)}
-			{#if site.id === SITE_ID}
-				<span class="site current" aria-current="page">{site.label}</span>
-			{:else}
-				<!-- Each site is its own app, so this is a full page load. -->
-				<a class="site" href="{site.path}/" data-sveltekit-reload>{site.label}</a>
-			{/if}
-		{/each}
-	</nav>
+<svelte:window onkeydown={closeOnEscape} onclick={closeOnClickOutside} />
+
+{#if sites.length > 1}
+	<details class="switcher" bind:this={menu}>
+		<summary>
+			<span class="label">{current?.label}</span>
+			<svg class="chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+				<path stroke-linecap="round" stroke-linejoin="round" d="M6 12l4-4 4 4" />
+			</svg>
+		</summary>
+		<nav aria-label="Switch site">
+			{#each sites as site (site.id)}
+				<button
+					type="button"
+					class="site"
+					class:current={site.id === current?.id}
+					aria-current={site.id === current?.id ? 'true' : undefined}
+					onclick={() => choose(site)}
+				>
+					<span>{site.label}</span>
+					<span class="count">{site.count}</span>
+				</button>
+			{/each}
+		</nav>
+	</details>
 {/if}
 
 <style>
 	.switcher {
+		position: relative;
+	}
+
+	summary {
 		display: flex;
-		gap: 2px;
-		padding: 3px;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 9px 12px;
 		border-radius: var(--radius-sm);
 		background: var(--color-surface-alt);
+		color: var(--color-text);
+		font-size: var(--text-small);
+		font-weight: 600;
+		cursor: pointer;
+		list-style: none;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+
+	.chevron {
+		width: 16px;
+		height: 16px;
+		flex: none;
+		transition: transform var(--transition-fast);
+	}
+	.switcher[open] .chevron {
+		transform: rotate(180deg);
+	}
+
+	/* Opens upwards: the switcher sits at the bottom of the sidebar. */
+	nav {
+		position: absolute;
+		right: 0;
+		bottom: calc(100% + 6px);
+		left: 0;
+		padding: 4px;
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius-sm);
+		background: var(--color-surface);
+		box-shadow: 0 6px 20px rgb(0 0 0 / 0.14);
 	}
 
 	.site {
-		flex: 1 1 0;
-		min-width: 0;
-		padding: 6px 4px;
+		display: flex;
+		width: 100%;
+		align-items: center;
+		justify-content: space-between;
+		text-align: left;
+		padding: 9px 10px;
 		border-radius: calc(var(--radius-sm) - 2px);
 		font-size: var(--text-small);
 		line-height: 1.3;
-		text-align: center;
-		text-decoration: none;
 		color: var(--color-text);
 	}
-	a.site:hover {
-		background: var(--color-surface);
+	.site:hover {
+		background: var(--color-surface-alt);
+	}
+
+	.count {
+		font-size: 11px;
+		font-weight: 400;
+		color: var(--color-accent-soft);
 	}
 
 	.current {
-		background: var(--color-text);
-		color: var(--color-bg);
 		font-weight: 600;
+		color: var(--color-accent);
 	}
 </style>

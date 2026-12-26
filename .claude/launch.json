@@ -46,6 +46,18 @@
         "--no-open"
       ],
       "port": 8766
+    },
+    {
+      "name": "decide-sites",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": [
+        "run",
+        "--directory",
+        "fetch",
+        "decide_sites.py",
+        "--no-open"
+      ],
+      "port": 8768
     }
   ]
 }

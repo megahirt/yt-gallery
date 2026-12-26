@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Collections and Sites</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --col: #ecebe6; --card: #fff; --ink: #1f2328; --muted: #62676e; --line: #dcdad4;
+    --accent: #2b5fab; --accent-bg: #e4edf9; --bad: #9a3b32;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181b; --col: #1e2023; --card: #292c31; --ink: #e8e6e1; --muted: #a2a6ad; --line: #3a3d43;
+      --accent: #8db4f0; --accent-bg: #25364f; --bad: #f0968c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
+         font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 14px 20px 10px; }
+  h1 { font-size: 19px; margin: 0; }
+  .how { flex-basis: 100%; order: 5; margin: 0; color: var(--muted); max-width: 100ch; }
+  #filter { margin-left: auto; width: 210px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+  .tool { padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer; }
+  .tool:disabled { opacity: .45; cursor: default; }
+  #status { color: var(--muted); min-width: 9ch; }
+  #status.bad { color: var(--bad); font-weight: 600; }
+  main { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr);
+         gap: 12px; padding: 4px 20px 20px; overflow-x: auto; }
+  .col { display: flex; flex-direction: column; min-height: 0; background: var(--col); border-radius: 12px;
+         border: 2px solid transparent; }
+  .col.over { border-color: var(--accent); background: var(--accent-bg); }
+  .col.has { opacity: .55; }
+  .col-head { padding: 10px 12px 8px; }
+  .col-head h2 { font-size: 15px; margin: 0; }
+  .col-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .cards { flex: 1; overflow-y: auto; padding: 0 8px 10px; }
+  .kind { margin: 10px 4px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 7px; margin-bottom: 6px; cursor: grab; }
+  .card.dragging { opacity: .4; }
+  .top { display: flex; gap: 8px; align-items: center; }
+  .top img { width: 56px; height: 32px; object-fit: cover; border-radius: 4px; background: var(--col); flex: none; pointer-events: none; }
+  .name { font-weight: 600; font-size: 13px; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+  .name small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+  .chip { padding: 2px 7px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; }
+  .chip:hover { border-color: var(--accent); }
+  .chip[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .empty { color: var(--muted); padding: 16px 8px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Which collections go on which site?</h1>
+  <input id="filter" type="search" placeholder="Find a collection" aria-label="Find a collection">
+  <button class="tool" id="undo" disabled>Undo</button>
+  <span id="status" role="status"></span>
+  <p class="how">The main site always has every collection. <b>Drag</b> one to a family site to show it there too, and drag it back to take it off.
+    Between two family sites a drag moves it; hold <b>Option</b> to keep it on both.
+    Or click the site names on a card to turn each one on or off. Every change is saved straight away.</p>
+</header>
+<main id="board"></main>
+<script>
+const KINDS = [['trip', 'Trips & vacations'], ['series', 'Series & shows'], ['person', 'Growing up'],
+  ['celebration', 'Holidays & celebrations'], ['family', 'Family & friends'], ['dvd', 'Family DVDs'],
+  ['adventure', 'Sports & adventures'], ['faith', 'Faith & ministry'], ['home', 'Home & how-to'],
+  ['health', 'Health journey'], ['work', 'Work & projects'], ['other', 'More collections']];
+const SHORT = { hirt: 'Hirt', barton: 'Barton' };
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let data = { sites: [], collections: [] };
+let undoStack = [];
+let drag = null;
+let saving = Promise.resolve();
+let pending = 0;
+
+const find = (id) => data.collections.find((c) => c.id === id);
+const shortName = (site) => SHORT[site.id] || site.label;
+const baseId = () => data.sites.find((s) => s.base)?.id;
+const picks = () => data.sites.filter((s) => !s.base);
+
+function cardHtml(c, column) {
+  const chips = picks().map((s) =>
+    `<button class="chip" data-site="${s.id}" aria-pressed="${c.sites.includes(s.id)}" aria-label="${esc(c.title)} on ${esc(s.label)}">${esc(shortName(s))}</button>`).join('');
+  const titles = c.titles.slice(0, 15).join('\n') + (c.titles.length > 15 ? `\n… and ${c.titles.length - 15} more` : '');
+  return `<div class="card" draggable="true" data-id="${esc(c.id)}" data-column="${column}" title="${esc(titles)}">
+    <div class="top">${c.thumb ? `<img src="${esc(c.thumb)}" alt="" loading="lazy" draggable="false">` : ''}
+      <span class="name">${esc(c.title)}<small>${c.count} video${c.count === 1 ? '' : 's'}</small></span></div>
+    <div class="chips">${chips}</div></div>`;
+}
+
+function columnHtml(id, label, note, cards) {
+  const q = $('filter').value.trim().toLowerCase();
+  const shown = cards.filter((c) => c.title.toLowerCase().includes(q));
+  const known = KINDS.map(([k]) => k);
+  const groups = KINDS.map(([kind, name]) => {
+    const list = shown.filter((c) => (known.includes(c.kind) ? c.kind : 'other') === kind);
+    return list.length ? `<h3 class="kind">${esc(name)}</h3>${list.map((c) => cardHtml(c, id)).join('')}` : '';
+  }).join('');
+  return `<section class="col" data-column="${id}" aria-label="${esc(label)}">
+    <div class="col-head"><h2>${esc(label)}</h2><p>${note}</p></div>
+    <div class="cards">${groups || `<p class="empty">${q ? 'No match here' : 'Drag collections here'}</p>`}</div></section>`;
+}
+
+function render() {
+  const board = $('board');
+  const scroll = {};
+  board.querySelectorAll('.col').forEach((col) => { scroll[col.dataset.column] = col.querySelector('.cards').scrollTop; });
+  const left = board.scrollLeft;
+  const chip = document.activeElement?.closest?.('.chip');
+  const place = chip && { ...chip.closest('.card').dataset, site: chip.dataset.site };
+  const columns = data.sites.map((s) => {
+    const cards = s.base ? data.collections : data.collections.filter((c) => c.sites.includes(s.id));
+    return columnHtml(s.id, s.base ? 'Main site' : s.label, `${s.path} · ${cards.length} collections, ${s.videos} videos`, cards);
+  });
+  board.innerHTML = columns.join('');
+  board.querySelectorAll('.col').forEach((col) => { col.querySelector('.cards').scrollTop = scroll[col.dataset.column] || 0; });
+  board.scrollLeft = left;
+  $('undo').disabled = !undoStack.length;
+  if (place) focusChip(place);
+}
+
+// Every change draws the cards again: put the keyboard back where it was, or
+// on the same collection in another column if it left this one.
+function focusChip({ id, column, site }) {
+  const cards = [...document.querySelectorAll('.card')].filter((c) => c.dataset.id === id);
+  const card = cards.find((c) => c.dataset.column === column) || cards[0];
+  card?.querySelector(`[data-site="${site}"]`)?.focus({ preventScroll: true });
+}
+
+function status(text, bad) {
+  $('status').textContent = text;
+  $('status').classList.toggle('bad', !!bad);
+}
+
+// Saves run one after another, so the file always ends up as the page shows it.
+function setSites(id, sites, remember = true) {
+  const card = find(id);
+  const before = card.sites;
+  if (before.length === sites.length && before.every((s) => sites.includes(s))) return;
+  if (remember) undoStack.push({ id, sites: before });
+  card.sites = picks().map((s) => s.id).filter((s) => sites.includes(s));
+  const wanted = card.sites;
+  render();
+  status('Saving…');
+  pending += 1;
+  saving = saving.then(async () => {
+    try {
+      const res = await fetch('/api/place', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, sites: wanted }) });
+      if (!res.ok) throw new Error((await res.json()).error);
+      const fresh = await res.json();
+      pending -= 1;
+      if (!pending) { data = fresh; if (!drag) render(); status('Saved'); }
+    } catch (error) {
+      pending -= 1;
+      status('Not saved. Is the page\u2019s program still running? Reload to check.', true);
+    }
+  });
+}
+
+const board = $('board');
+board.addEventListener('dragstart', (e) => {
+  const card = e.target.closest('.card');
+  if (!card) return;
+  drag = { id: card.dataset.id, from: card.dataset.column };
+  e.dataTransfer.effectAllowed = 'copyMove';
+  e.dataTransfer.setData('text/plain', card.dataset.id);
+  // Changing the card at once would cancel the drag in Chrome.
+  setTimeout(() => card.classList.add('dragging'));
+});
+board.addEventListener('dragover', (e) => {
+  const col = e.target.closest('.col');
+  if (!drag || !col) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = e.altKey || drag.from === baseId() ? 'copy' : 'move';
+  board.querySelectorAll('.col.over').forEach((c) => c !== col && c.classList.remove('over'));
+  if (col.dataset.column !== drag.from) col.classList.add('over');
+});
+board.addEventListener('drop', (e) => {
+  const col = e.target.closest('.col');
+  if (!drag || !col) return;
+  e.preventDefault();
+  const { id, from } = drag;
+  const to = col.dataset.column;
+  drag = null;
+  board.querySelectorAll('.over, .dragging').forEach((el) => el.classList.remove('over', 'dragging'));
+  if (to === from) return;
+  const kept = find(id).sites.filter((s) => e.altKey || s !== from);
+  setSites(id, to === baseId() ? kept : [...new Set([...kept, to])]);
+});
+board.addEventListener('dragend', () => { drag = null; render(); });
+board.addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (!chip) return;
+  const { id, column } = chip.closest('.card').dataset;
+  const site = chip.dataset.site;
+  const sites = find(id).sites;
+  setSites(id, sites.includes(site) ? sites.filter((s) => s !== site) : [...sites, site]);
+  focusChip({ id, column, site });
+});
+$('undo').addEventListener('click', () => {
+  const last = undoStack.pop();
+  if (last) setSites(last.id, last.sites, false);
+});
+$('filter').addEventListener('input', render);
+addEventListener('beforeunload', (e) => { if (pending) e.preventDefault(); });
+
+fetch('/api/data').then((r) => r.json()).then((d) => { data = d; render(); })
+  .catch(() => status('Could not load the collections.', true));
+</script>
+</body>
+</html>

@@ -28,6 +28,8 @@ export interface Collection {
 	title: string;
 	kind: string;
 	description: string;
+	/** Titles it had before: old links still find it. */
+	formerly: string[];
 	videos: Video[];
 	/** First and last year of its videos. */
 	years: [number, number];
@@ -64,6 +66,7 @@ export function buildCollections(videos: Video[]): Collection[] {
 			title: ref.title,
 			kind: ref.kind ?? 'playlist',
 			description: ref.description ?? '',
+			formerly: ref.formerly ?? [],
 			videos: ordered,
 			years: [Math.min(...years), Math.max(...years)],
 			cover: ordered[0]

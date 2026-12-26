@@ -45,3 +45,4 @@ fetch/originals_download.log
 fetch/prepare_uploads.log
 fetch/transcripts/
 fetch/thumbnails/
+/thumbnails/

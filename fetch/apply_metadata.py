@@ -5,6 +5,7 @@ The new metadata lives in catalog/metadata.json, keyed by video ID:
 
     {"title": "...", "description": "...",
      "date": "2009-07" | "2009-07-23" | "2009" | null, "date_from": "why we think so",
+     "date_about": "2009-07" (a closer guess, only used to sort the gallery),
      "keep_title": false, "keep_description": false}
 
 A partial date is sent to YouTube as the first day of its month or year, and

@@ -21,6 +21,7 @@ export function buildMemories(videos: Video[], now = new Date(), random = Math.r
 		const filmed = video.videoDate ? new Date(video.videoDate) : null;
 		if (
 			filmed &&
+			(video.date_precision ?? 'day') === 'day' &&
 			filmed.getUTCMonth() === now.getMonth() &&
 			filmed.getUTCDate() === now.getDate() &&
 			filmed.getUTCFullYear() < now.getFullYear()

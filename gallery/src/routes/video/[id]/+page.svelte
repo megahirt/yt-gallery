@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { base } from '$app/paths';
 	import { SITE_NAME } from '$lib/config';
+	import { videoStore } from '$lib/stores/videos.svelte';
 	import type { Video } from '$lib/types';
 	import { formatFilmedDate, formatUploadDate, videoTime, videoYear } from '$lib/dates';
 	import { tv } from '$lib/tv.svelte';
@@ -21,6 +22,16 @@
 	const videoId = $derived(page.params.id);
 	const video = $derived(store.videos.find((v) => v.id === videoId) ?? null);
 	const thumbnail = $derived(video ? (video.thumbnails.standard ?? video.thumbnails.high) : null);
+
+	// A link may be to a video of another site than the one being shown.
+	let notFound = $state<string | null>(null);
+	$effect(() => {
+		const id = videoId;
+		if (store.loading || video || !id || notFound === id) return;
+		videoStore.showSiteWith((v) => v.id === id).then((found) => {
+			if (!found) notFound = id;
+		});
+	});
 
 	const uploadDate = $derived(video ? formatUploadDate(video.uploadDate, 'long') : '');
 
@@ -97,7 +108,7 @@
 </svelte:head>
 
 {#if tv.on}
-	{#if store.loading}
+	{#if store.loading || (!video && notFound !== videoId)}
 		<p class="state-msg">Loading...</p>
 	{:else if !video}
 		<p class="state-msg">Video not found.</p>
@@ -150,7 +161,7 @@
 
 	<!-- Content -->
 	<div class="content">
-		{#if store.loading}
+		{#if store.loading || (!video && notFound !== videoId)}
 			<p class="state-msg">Loading...</p>
 		{:else if !video}
 			<p class="state-msg">Video not found.</p>

@@ -12,6 +12,8 @@ export interface PlaylistRef {
 	description?: string;
 	/** Catalog collections only: this video's place in the collection. */
 	position?: number;
+	/** Catalog collections only: titles it had before. */
+	formerly?: string[];
 }
 
 export interface Video {

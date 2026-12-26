@@ -4,7 +4,10 @@ import { build, files, version } from '$service-worker';
 
 declare const self: ServiceWorkerGlobalScope;
 
-const CACHE = `gallery-${version}`;
+// Every site on the domain shares one cache storage, so each site's caches
+// carry its path, and it only clears its own.
+const PREFIX = `gallery:${new URL(self.registration.scope).pathname}:`;
+const CACHE = PREFIX + version;
 
 // Data files change with every deploy and must always come from the network.
 // Paths carry the site's base path (e.g. /work/videos.json), so match the name.
@@ -23,7 +26,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
 	event.waitUntil(
 		caches.keys().then((keys) =>
-			Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+			Promise.all(// "gallery-…" are the shared caches from before v1.21.
+				keys.filter((k) => (k.startsWith(PREFIX) && k !== CACHE) || k.startsWith('gallery-')).map((k) => caches.delete(k)))
 		)
 	);
 	self.clients.claim();

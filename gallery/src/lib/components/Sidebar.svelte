@@ -105,7 +105,8 @@
 	<!-- Site switcher and version -->
 	<!-- Stays pinned to the bottom of the sidebar while the lists above scroll. -->
 	<div class="sidebar-footer mt-auto flex flex-col gap-3 border-t px-4 py-3" style="border-color: var(--color-border);">
-		<SiteSwitcher />
+		<!-- Another site has other collections. -->
+		<SiteSwitcher onswitch={() => (selectedCollection = null)} />
 		<p class="version">{version}</p>
 	</div>
 </aside>

@@ -181,6 +181,7 @@
 			var filmed = video.videoDate ? new Date(video.videoDate) : null;
 			if (
 				filmed &&
+				(video.date_precision || 'day') === 'day' &&
 				filmed.getUTCMonth() === now.getMonth() &&
 				filmed.getUTCDate() === now.getDate() &&
 				filmed.getUTCFullYear() < now.getFullYear()
@@ -969,7 +970,8 @@
 	getJSON(
 		'/sites.json',
 		function (sites) {
-			var name = 'Videos';
+			// The page at the top of the domain shows the default site, the first.
+			var name = !siteBase && sites.length ? sites[0].title : 'Videos';
 			sites.forEach(function (site) {
 				if ((site.path || '') === siteBase) name = site.title;
 			});

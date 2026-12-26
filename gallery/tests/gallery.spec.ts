@@ -429,30 +429,95 @@ test.describe('Video detail page', () => {
 
 test.describe('Site switcher', () => {
 	const sites = [
-		{ id: 'family', label: 'Family', path: '', count: 3 },
-		{ id: 'work', label: 'Work', path: '/work', count: 2 },
+		{ id: 'family', label: 'All Family', path: '', count: 3 },
+		{ id: 'hirt', label: 'Hirt Family', path: '/hirt', count: 1 },
+		{ id: 'work', label: 'Work', path: '/work', count: 1 },
 		{ id: 'other', label: 'Other', path: '/other', count: 0 },
 	];
+	const only = (id: string, title: string) => [{ ...sampleVideos[0], id, title, playlists: [] }];
 
-	test('links to the other sites that have videos and marks the current one', async ({ page }) => {
+	test.beforeEach(async ({ page }) => {
 		await mockVideos(page);
 		await page.route('**/sites.json', (route) => route.fulfill({ json: sites }));
-		await page.goto('/');
-
-		const switcher = page.getByRole('navigation', { name: 'Switch site' });
-		await expect(switcher.getByText('Family')).toHaveAttribute('aria-current', 'page');
-		await expect(switcher.getByRole('link', { name: 'Work' })).toHaveAttribute('href', '/work/');
-		// "Other" has no videos, so it is not offered.
-		await expect(switcher.getByText('Other')).toHaveCount(0);
+		await page.route('**/hirt/videos.json', (route) => route.fulfill({ json: only('hirtVid1', 'Talent Show') }));
+		await page.route('**/work/videos.json', (route) => route.fulfill({ json: only('workVid1', 'Bug Fixing') }));
 	});
 
-	test('is hidden when there is only one site', async ({ page }) => {
-		await mockVideos(page);
+	const trigger = (page: Page) => page.locator('.switcher summary');
+
+	test('shows the chosen site\'s videos in place and keeps the switcher', async ({ page }) => {
+		await page.goto('/?collection=Birthdays');
+		const menu = page.getByRole('navigation', { name: 'Switch site' });
+		await expect(trigger(page)).toContainText('All Family');
+		await expect(menu).toBeHidden();
+		await trigger(page).click();
+		// "Other" has no videos, so it is not offered.
+		await expect(menu.getByRole('button')).toHaveText([/^All Family/, /^Hirt Family/, /^Work/]);
+		await menu.getByRole('button', { name: 'Hirt Family' }).click();
+
+		const cards = page.locator('.grid [role="button"]');
+		await expect(cards).toHaveCount(1);
+		await expect(cards).toContainText('Talent Show');
+		await expect(menu).toBeHidden();
+		await expect(trigger(page)).toContainText('Hirt Family');
+		await expect(page).toHaveURL(/\/\?site=hirt$/);
+
+		await page.reload();
+		await expect(cards).toContainText('Talent Show');
+
+		await trigger(page).click();
+		await menu.getByRole('button', { name: /^All Family/ }).click();
+		await expect(cards).toHaveCount(sampleVideos.length);
+		await expect(page).toHaveURL(/\/$/);
+	});
+
+	test('the choice lasts while going to a video and back', async ({ page }) => {
+		await page.goto('/?site=hirt');
+		await page.locator('.grid [role="button"]').click();
+		await expect(page.getByRole('heading', { level: 1, name: 'Talent Show' })).toBeVisible();
+		await page.getByRole('link', { name: 'Back to Gallery' }).click();
+		await expect(trigger(page)).toContainText('Hirt Family');
+		await expect(page.locator('.grid [role="button"]')).toHaveCount(1);
+	});
+
+	test('the menu closes with Escape', async ({ page }) => {
+		await page.goto('/');
+		await trigger(page).click();
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('navigation', { name: 'Switch site' })).toBeHidden();
+	});
+
+	test('a link to a video of another site opens it', async ({ page }) => {
+		await page.goto('/video/workVid1');
+		await expect(page.getByRole('heading', { level: 1, name: 'Bug Fixing' })).toBeVisible();
+	});
+
+	test('a link to a collection of another site opens it', async ({ page }) => {
+		const shows = only('hirtVid1', 'Talent Show').map((v) => ({ ...v, playlists: [{ id: 'c-shows', title: 'Shows' }] }));
+		await page.route('**/hirt/videos.json', (route) => route.fulfill({ json: shows }));
+		await page.goto('/?collection=Shows');
+		await expect(page.locator('.grid [role="button"]')).toContainText('Talent Show');
+		await expect(trigger(page)).toContainText('Hirt Family');
+	});
+
+	test('a link with the old title of a collection opens it', async ({ page }) => {
+		const ref = { id: 'c-aunts', title: 'Hirt Aunts', kind: 'family', position: 0, formerly: ['Aunts and Cousins'] };
+		await mockVideos(page, [{ ...sampleVideos[0], playlists: [ref] }, sampleVideos[1]]);
+		await page.goto('/?collection=Aunts%20and%20Cousins');
+		await expect(page.locator('.grid [role="button"]')).toHaveCount(1);
+		await expect(page).toHaveURL(/collection=Hirt\+Aunts$/);
+	});
+
+	test('a video that is on no site is reported as not found', async ({ page }) => {
+		await page.goto('/video/nowhere');
+		await expect(page.getByText('Video not found.')).toBeVisible();
+	});
+
+	test('is hidden without other sites', async ({ page }) => {
 		await page.route('**/sites.json', (route) => route.fulfill({ json: [sites[0]] }));
 		await page.goto('/');
-
 		await expect(page.locator('.grid [role="button"]').first()).toBeVisible();
-		await expect(page.getByRole('navigation', { name: 'Switch site' })).toHaveCount(0);
+		await expect(page.locator('.switcher')).toHaveCount(0);
 	});
 });
 

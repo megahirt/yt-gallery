@@ -39,7 +39,8 @@ MEDIA_DIR = HERE / "media"
 PROPOSALS_DIR = HERE / "proposals"
 VOCABULARY_FILE = HERE / "catalog" / "tag_vocabulary.md"
 WHISPER_MODEL = HERE / "models" / "ggml-large-v3-turbo-q5_0.bin"
-SITE_FILES = ["videos.json", "videos_work.json", "videos_other.json", "videos_private.json"]
+SITE_FILES = ["videos.json", "videos_hirt.json", "videos_barton.json", "videos_cousins.json",
+              "videos_work.json", "videos_other.json", "videos_private.json"]
 
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
 MODEL = os.environ.get("ANALYZE_MODEL", "gemma4:12b")
@@ -288,7 +289,11 @@ def analyze(video, vocabulary, path=None, frame_name=None):
 
 
 def write_report(videos_by_id):
-    proposals = [json.loads(p.read_text()) for p in sorted(PROPOSALS_DIR.glob("*.json"))]
+    proposals = [
+        json.loads(p.read_text())
+        for p in sorted(PROPOSALS_DIR.glob("*.json"))
+        if p.name != "fingerprints.json"  # picture fingerprints, not a proposal
+    ]
     proposals.sort(key=lambda p: videos_by_id.get(p["id"], {}).get("uploadDate", ""))
     esc = html.escape
     cards = []

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import '../app.css';
-	import { setContext } from 'svelte';
+	import { setContext, untrack } from 'svelte';
 	import { videoStore } from '$lib/stores/videos.svelte';
 	import { tv } from '$lib/tv.svelte';
 
@@ -14,7 +14,8 @@
 	});
 
 	$effect(() => {
-		videoStore.load();
+		// Once: switching sites changes what load() reads.
+		untrack(() => videoStore.load());
 	});
 </script>
 

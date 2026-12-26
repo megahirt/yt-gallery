@@ -509,6 +509,37 @@ class TestCatalog:
             msl.main()
 
 
+class TestSitePlacement:
+    videos = [{"id": "a", "site": "family"}, {"id": "b", "site": "family"}, {"id": "w", "site": "work"}]
+    collections = [{"id": "nana", "videos": ["a"]}, {"id": "luis", "videos": ["a", "b"]},
+                   {"id": "church", "videos": ["w", "b"]}]
+
+    def sites(self, placement):
+        from make_simple_video_list import sites_for_videos
+        return sites_for_videos(self.videos, self.collections, placement)
+
+    def test_without_placement_every_video_is_on_its_home_site(self):
+        assert self.sites({}) == {"a": {"family"}, "b": {"family"}, "w": {"work"}}
+
+    def test_a_collection_can_be_on_several_sites(self):
+        assert self.sites({"nana": ["hirt", "cousins"]})["a"] == {"family", "hirt", "cousins"}
+
+    def test_a_video_never_leaves_its_home_site(self):
+        assert self.sites({"nana": ["hirt"], "luis": ["cousins"]})["a"] == {"family", "hirt", "cousins"}
+
+    def test_a_placed_collection_brings_all_its_videos(self):
+        assert self.sites({"church": ["hirt"]})["w"] == {"work", "hirt"}
+
+    def test_home_lists_everything_and_a_pick_only_what_was_placed_there(self):
+        from make_simple_video_list import video_for_site
+        video = {"id": "a", "site": "family", "playlists": [{"id": "PL1"}, {"id": "c-nana"}, {"id": "c-luis"}]}
+        placement = {"nana": ["hirt"]}
+        ids = lambda site: [p["id"] for p in video_for_site(video, site, placement)["playlists"]]
+        assert ids("hirt") == ["c-nana"]
+        assert ids("family") == ["PL1", "c-nana", "c-luis"]
+        assert len(video["playlists"]) == 3
+
+
 class TestApplyCollections:
     def test_adds_collection_refs_in_order_and_drops_replaced_playlists(self):
         from make_simple_video_list import apply_collections
@@ -547,6 +578,23 @@ class TestApplyMetadata:
         v = apply_metadata(self.video(title="Edited on YouTube"), meta, applied, {}, set())
         assert v["title"] == "Edited on YouTube"
         assert v["date_precision"] == "year"
+
+    def test_only_corrections_with_a_date_settle_the_date(self, tmp_path, monkeypatch):
+        import apply_metadata
+        import make_simple_video_list as msl
+        (tmp_path / "c.json").write_text(json.dumps({"a": {"title": "T"}, "b": {"date": "2013-08-13"}}))
+        monkeypatch.setattr(apply_metadata, "CORRECTIONS_FILE", tmp_path / "c.json")
+        assert msl.load_metadata()[2] == {"b"}
+
+    def test_about_date_only_sorts(self):
+        from make_simple_video_list import apply_metadata
+        meta = {"abc": {"date": "2009", "date_about": "2009-08"}}
+        for applied in ({}, {"abc": {"title": None, "description": None, "date": "2009"}}):
+            v = apply_metadata(self.video(), meta, applied, {}, set())
+            assert v["videoDate"] == "2009-08-01T00:00:00Z"
+            assert v["date_precision"] == "year"
+        meta["abc"]["date_about"] = "2010-08"  # disagrees with the date: ignored
+        assert apply_metadata(self.video(), meta, {}, {}, set())["videoDate"] == "2009-01-01T00:00:00Z"
 
     def test_keep_flags_and_family_dates_are_respected(self):
         from make_simple_video_list import apply_metadata
