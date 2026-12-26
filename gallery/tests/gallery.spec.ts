@@ -370,13 +370,36 @@ test.describe('Video detail page', () => {
 		expect(href).toContain('youtube.com/watch?v=vacationVid1');
 	});
 
-	test('"Copy link" copies the address of the page with only this video', async ({ page, context }) => {
+	for (const [os, userAgent, icon] of [
+		['an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 'apple'],
+		['Android', 'Mozilla/5.0 (Linux; Android 15; Pixel 9)', 'other'],
+	]) {
+		test(`"Share" on ${os} copies the link and opens the share menu`, async ({ browser }) => {
+			const context = await browser.newContext({ userAgent, permissions: ['clipboard-read', 'clipboard-write'] });
+			const page = await context.newPage();
+			await page.addInitScript(() => {
+				navigator.share = async (data) => void ((window as any).shared = data);
+			});
+			await mockVideos(page);
+			await page.goto('http://localhost:5173/video/vacationVid1');
+			const share = page.getByRole('button', { name: 'Share' });
+			await expect(share.locator('svg')).toHaveAttribute('data-style', icon);
+			await share.click();
+			await expect(page.getByText('Link copied')).toBeVisible();
+			const url = 'http://localhost:5173/v/vacationVid1';
+			expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+			expect(await page.evaluate(() => (window as any).shared)).toEqual({ title: 'Family Vacation 2023', url });
+			await context.close();
+		});
+	}
+
+	test('"Share" only copies the link in a browser without a share menu', async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
 		await mockVideos(page);
 		await page.goto('/video/vacationVid1');
-		await page.getByRole('button', { name: 'Copy link' }).click();
-		await expect(page.getByText('Copied!')).toBeVisible();
-		expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('http://localhost:5173/v/vacationVid1');
+		await page.getByRole('button', { name: 'Share' }).click();
+		await expect(page.getByText('Link copied')).toBeVisible();
 	});
 
 	test('shows "Video not found" for unknown video ID', async ({ page }) => {

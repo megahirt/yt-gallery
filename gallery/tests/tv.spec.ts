@@ -473,7 +473,7 @@ test.describe('TV video page', () => {
 		await expect(page.getByText('Filmed July 10, 2023')).toBeVisible();
 		await expect(page.getByText('Our summer trip to the beach. Fun in the sun!')).toBeVisible();
 		await expect(page.locator('.tv-video').getByText('Vacations')).toBeVisible();
-		for (const name of ['Back to Gallery', 'Copy link', 'Watch on YouTube', 'Previous', 'Next', 'More from']) {
+		for (const name of ['Back to Gallery', 'Share', 'Watch on YouTube', 'Previous', 'Next', 'More from']) {
 			await expect(page.getByRole('link', { name })).toHaveCount(0);
 			await expect(page.getByRole('button', { name })).toHaveCount(0);
 		}

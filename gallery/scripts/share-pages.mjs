@@ -1,4 +1,4 @@
-// The pages behind "Copy link": /v/<video id>, one small standalone page per
+// The pages behind the Share button: /v/<video id>, one small standalone page per
 // video, to share that video with anyone. A page holds only that video's own
 // details. It must not link to, load or name anything else of the gallery: no
 // site name, no videos.json or sites.json, no app code, no links to collections.

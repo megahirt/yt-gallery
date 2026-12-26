@@ -19,6 +19,9 @@
 
 	const store = getContext<VideoStore>('videoStore');
 
+	// Apple's share symbol on Apple devices, the one Android and Windows use elsewhere.
+	const IS_APPLE = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent);
+
 	const videoId = $derived(page.params.id);
 	const video = $derived(store.videos.find((v) => v.id === videoId) ?? null);
 	const thumbnail = $derived(video ? (video.thumbnails.standard ?? video.thumbnails.high) : null);
@@ -96,12 +99,20 @@
 
 	// The standalone page of this video (scripts/share-pages.mjs). It is at the
 	// root of the domain, so the link doesn't tell which site it was copied on.
-	function copyLink() {
-		const url = `${location.origin}/v/${video?.id}`;
-		navigator.clipboard.writeText(url).then(() => {
-			copied = true;
-			setTimeout(() => (copied = false), 2000);
-		});
+	// Copies the link and, where there is one, opens the system's share menu.
+	function shareVideo() {
+		if (!video) return;
+		const url = `${location.origin}/v/${video.id}`;
+		// Both start right away: browsers only allow them straight from a click.
+		navigator.clipboard?.writeText(url).then(
+			() => {
+				copied = true;
+				setTimeout(() => (copied = false), 2000);
+			},
+			() => {}
+		);
+		// Closing the menu without sharing rejects too, which is fine.
+		navigator.share?.({ title: video.title, url }).catch(() => {});
 	}
 </script>
 
@@ -131,19 +142,16 @@
 
 			{#if video}
 				<div class="actions">
-					<button onclick={copyLink} class="action-btn" title="Copy a link that shows only this video">
-						{#if copied}
-							<svg class="h-4 w-4 icon-success" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-								<path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
-							</svg>
-							Copied!
-						{:else}
-							<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-								<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-								<path stroke-linecap="round" stroke-linejoin="round" d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
-							</svg>
-							Copy link
-						{/if}
+					<span class="copied" role="status">{copied ? 'Link copied' : ''}</span>
+					<button onclick={shareVideo} class="action-btn icon-btn" title="Share" aria-label="Share">
+						<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" data-style={IS_APPLE ? 'apple' : 'other'}>
+							{#if IS_APPLE}
+								<path d="M12 15V3M8 6.5L12 2.5l4 4M8 10H6a1 1 0 00-1 1v9a1 1 0 001 1h12a1 1 0 001-1v-9a1 1 0 00-1-1h-2" />
+							{:else}
+								<circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+								<path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
+							{/if}
+						</svg>
 					</button>
 					<a
 						href="https://www.youtube.com/watch?v={video.id}"
@@ -341,7 +349,12 @@
 		color: var(--color-text);
 	}
 
-	.icon-success { color: #6B8F6B; }
+	.icon-btn { padding: 8px; }
+
+	.copied {
+		font-size: var(--text-small);
+		color: var(--color-text-soft);
+	}
 	.icon-yt { color: #c0392b; }
 
 	.content {
