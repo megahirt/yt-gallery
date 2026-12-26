@@ -37,7 +37,14 @@ def test_pending_prefers_primary_and_sends_changed_pictures_again(folder):
 def test_quota_stops_the_run_and_keeps_what_was_sent(folder):
     applied = {}
     result = ut.send_all(client({}, http_error(403, b"quotaExceeded")), ut.pending(folder, {}), applied, folder)
-    assert result == (1, [], True)
+    assert result == (1, [], "quota")
+    assert list(applied) == ["a"]
+
+
+def test_youtubes_thumbnail_limit_stops_the_run_without_failures(folder):
+    applied = {}
+    youtube = client({}, http_error(429, b"uploadRateLimitExceeded"))
+    assert ut.send_all(youtube, ut.pending(folder, {}), applied, folder) == (1, [], "limit")
     assert list(applied) == ["a"]
 
 
@@ -45,14 +52,14 @@ def test_retries_network_errors_and_goes_on_after_a_refusal(folder):
     applied = {}
     youtube = client(ConnectionResetError(), {}, http_error(404, b"videoNotFound"), {})
     result = ut.send_all(youtube, ut.pending(folder, {}), applied, folder, sleep=lambda s: None)
-    assert result == (2, ["b"], False)
+    assert result == (2, ["b"], None)
     assert set(applied) == {"a", "c"}
 
 
 def test_nothing_is_replaced_without_a_copy_of_the_old_thumbnail(folder, monkeypatch):
     monkeypatch.setattr(ut, "save_original", lambda video_id, target: False)
     youtube = client()
-    assert ut.send_all(youtube, ut.pending(folder, {}), {}, folder) == (0, ["a", "b", "c"], False)
+    assert ut.send_all(youtube, ut.pending(folder, {}), {}, folder) == (0, ["a", "b", "c"], None)
     youtube.thumbnails().set().execute.assert_not_called()
 
 
