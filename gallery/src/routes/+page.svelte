@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { Video } from '$lib/types';
 	import { buildCollections, groupByKind, yearRange } from '$lib/collections';
@@ -12,6 +13,8 @@
 	import SearchBar from '$lib/components/SearchBar.svelte';
 	import VideoCard from '$lib/components/VideoCard.svelte';
 	import TvHome from '$lib/components/tv/TvHome.svelte';
+	import CollectionRow from '$lib/components/CollectionRow.svelte';
+	import { savedView, saveView, type View } from '$lib/view';
 	import { tv } from '$lib/tv.svelte';
 
 	type VideoStore = {
@@ -33,12 +36,50 @@
 	let density = $state<'large' | 'medium' | 'list'>(
 		(initParams.get('density') as 'large' | 'medium' | 'list') ?? 'medium'
 	);
+	// The address wins over the last choice, so a shared link opens as it was sent.
+	const linkedView = initParams.get('view');
+	let view = $state<View>(
+		linkedView === 'collection' || linkedView === 'date' ? linkedView : savedView()
+	);
+	let content = $state<HTMLDivElement>();
 	let sidebarOpen = $state(false);
 	let canSyncUrl = $state(false);
 
 	onMount(() => {
 		canSyncUrl = true;
 	});
+
+	function chooseView(next: View) {
+		view = next;
+		saveView(next);
+		content?.scrollTo(0, 0);
+	}
+
+	/** Opens a collection as a page of its own, so the Back button returns to the rows. */
+	async function openCollection(title: string) {
+		const u = new URL(window.location.href);
+		u.searchParams.set('collection', title);
+		await goto(u, { noScroll: true });
+		content?.scrollTo(0, 0);
+	}
+
+	// Back and forward between the rows and a collection stay on this page.
+	afterNavigate(({ from, to }) => {
+		if (!to || from?.route.id !== to.route.id) return;
+		const params = to.url.searchParams;
+		selectedCollection = params.get('collection');
+		searchQuery = params.get('q') ?? '';
+		view = params.get('view') === 'collection' ? 'collection' : 'date';
+	});
+
+	// The list scrolls inside the page, so its place has to be kept by hand.
+	export const snapshot = {
+		capture: () => content?.scrollTop ?? 0,
+		restore: async (top: number) => {
+			await tick();
+			content?.scrollTo(0, top);
+		}
+	};
 
 	function syncUrl() {
 		if (typeof window === 'undefined') return;
@@ -50,6 +91,7 @@
 		sortBy !== 'videoDate'
 			? u.searchParams.set('sort', sortBy)
 			: u.searchParams.delete('sort');
+		view !== 'date' ? u.searchParams.set('view', view) : u.searchParams.delete('view');
 		density !== 'medium'
 			? u.searchParams.set('density', density)
 			: u.searchParams.delete('density');
@@ -69,6 +111,7 @@
 		selectedCollection;
 		sortBy;
 		density;
+		view;
 		// Until the videos are loaded, the address says which site to show.
 		if (store.loading) return;
 		videoStore.chosenSite;
@@ -109,6 +152,14 @@
 		return counts;
 	});
 
+	function matches(v: Video, q: string): boolean {
+		return (
+			v.title.toLowerCase().includes(q) ||
+			v.description.toLowerCase().includes(q) ||
+			v.tags.some((t) => t.toLowerCase().includes(q))
+		);
+	}
+
 	const filteredVideos = $derived.by<Video[]>(() => {
 		let result = store.videos;
 
@@ -120,10 +171,7 @@
 			const q = searchQuery.toLowerCase();
 			result = result.filter(
 				(v) =>
-					v.title.toLowerCase().includes(q) ||
-					v.description.toLowerCase().includes(q) ||
-					v.tags.some((t) => t.toLowerCase().includes(q)) ||
-					v.playlists.some((p) => p.title.toLowerCase().includes(q))
+					matches(v, q) || v.playlists.some((p) => p.title.toLowerCase().includes(q))
 			);
 		}
 
@@ -146,6 +194,35 @@
 
 		return result;
 	});
+
+	const showRows = $derived(view === 'collection' && !selectedCollection);
+
+	// The rows of the "By collection" view. A search keeps the collections whose
+	// name it matches whole, and of the others only the videos it matches.
+	const collectionRows = $derived.by(() => {
+		if (!showRows) return [];
+		const q = searchQuery.trim().toLowerCase();
+		const place = new Map(filteredVideos.map((v, i) => [v.id, i]));
+		return collectionGroups
+			.map((group) => ({
+				...group,
+				rows: group.collections
+					.map((collection) => {
+						let videos = collection.videos;
+						if (q && !collection.title.toLowerCase().includes(q)) {
+							videos = videos.filter((v) => matches(v, q));
+						}
+						// In the collection's own order, unless another one is chosen.
+						if (sortBy !== 'videoDate') {
+							videos = [...videos].sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
+						}
+						return { collection, videos };
+					})
+					.filter((row) => row.videos.length > 0)
+			}))
+			.filter((group) => group.rows.length > 0);
+	});
+	const looseVideos = $derived(showRows ? filteredVideos.filter((v) => !v.playlists.length) : []);
 
 	type YearGroup = { year: number; videos: Video[] };
 
@@ -262,7 +339,18 @@
 		</div>
 
 		<!-- Scrollable content -->
-		<div class="main-content flex-1 overflow-y-auto">
+		<div class="main-content flex-1 overflow-y-auto" bind:this={content}>
+			{#if !selectedCollection}
+				<div class="views px-4 pt-3" role="group" aria-label="Show the videos">
+					{#each [['date', 'By date'], ['collection', 'By collection']] as [id, label] (id)}
+						<button type="button" aria-pressed={view === id} onclick={() => chooseView(id as View)}>{label}</button>
+					{/each}
+				</div>
+			{:else if view === 'collection'}
+				<div class="px-4 pt-3">
+					<button type="button" class="back" onclick={() => (selectedCollection = null)}>← All collections</button>
+				</div>
+			{/if}
 			{#if showHero}
 				<MemorySlot videos={store.videos} />
 			{/if}
@@ -282,6 +370,30 @@
 					<p class="mt-8 text-center" style="color: var(--color-accent);">{store.error}</p>
 				{:else if filteredVideos.length === 0}
 					<p class="mt-8 text-center" style="color: var(--color-text-soft);">No videos found.</p>
+				{:else if showRows}
+					{#each collectionRows as group (group.kind)}
+						<section class="kind-group">
+							<h2>{group.label}</h2>
+							{#each group.rows as row (row.collection.id)}
+								<CollectionRow
+									collection={row.collection}
+									videos={row.videos}
+									large={density === 'large'}
+									onopen={() => openCollection(row.collection.title)}
+								/>
+							{/each}
+						</section>
+					{/each}
+					{#if looseVideos.length}
+						<section class="kind-group">
+							<h2>Not in a collection</h2>
+							<div class={gridClass}>
+								{#each looseVideos as video (video.id)}
+									<VideoCard {video} {density} />
+								{/each}
+							</div>
+						</section>
+					{/if}
 				{:else if sortBy === 'title' || inCollectionOrder}
 					<div class={gridClass}>
 						{#each filteredVideos as video (video.id)}
@@ -310,6 +422,45 @@
 {/if}
 
 <style>
+	.views {
+		display: flex;
+		gap: 6px;
+	}
+	.views button {
+		padding: 7px 16px;
+		border: 1px solid var(--color-border);
+		border-radius: 999px;
+		background: var(--color-surface);
+		color: var(--color-text-soft);
+		font-size: var(--text-small);
+		font-weight: 500;
+	}
+	.views button:hover {
+		color: var(--color-accent);
+	}
+	.views button[aria-pressed='true'] {
+		border-color: var(--color-accent);
+		background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
+		color: var(--color-accent);
+	}
+	.back {
+		padding: 4px 0;
+		font-size: var(--text-small);
+		font-weight: 500;
+		color: var(--color-accent);
+	}
+	.kind-group {
+		margin-bottom: 36px;
+	}
+	.kind-group h2 {
+		margin: 8px 0 16px;
+		padding-bottom: 6px;
+		border-bottom: 1px solid var(--color-border);
+		font-family: var(--font-heading);
+		font-size: 1.4rem;
+		font-weight: 600;
+		color: var(--color-text);
+	}
 	.collection-head {
 		max-width: 70ch;
 	}

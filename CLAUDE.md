@@ -108,6 +108,7 @@ Uses `uv` for Python (3.14) and `npm` for the gallery.
 - Layout is a **sidebar (240px) + main content**, defined in `+page.svelte` (NOT in `+layout.svelte`)
 - Routes: `/` gallery, `/video/[id]` detail page, `/collections` browse page (cards per collection, grouped by kind), `/admin` standalone (its own layout)
 - Collections: `catalog/collections.json` (private) lists collections `{id, title, kind, description, videos: [ordered ids], replaces: [YouTube playlist titles]}`. `make_simple_video_list.py` publishes each as a playlist ref `{id: "c-<id>", title, kind, description, position}` on its videos and drops the playlists it replaces. `src/lib/collections.ts` builds and groups them (`KINDS` order; plain YouTube playlists are kind `playlist`); the sidebar shows one collapsible group per kind. A selected catalog collection is listed in its own order (no year headings) while sorted by video date and not searching
+- Home page views: "By date" (year headings) or "By collection" (`CollectionRow.svelte`: a sideways row per collection, under its kind, up to 12 videos and "See all"). `?view=collection` in the address wins; otherwise the last choice, kept in localStorage per site (`src/lib/view.ts`). TV mode has no such switch
 - Metadata overlay: `catalog/metadata.json` holds new titles, descriptions and dates (`"2009"`, `"2009-07"` or a full day). `make_simple_video_list.py` shows entries not yet sent to YouTube (`catalog/metadata_applied.json`) right away and always sets `date_precision`; `formatFilmed` (and the Samsung TV copy) show "2009" or "July 2009" for year- or month-only dates. `date_about` (a closer guess such as `"2009-08"` for a video dated `"2009"`) only decides where the video is sorted; it is never shown or sent to YouTube. An upload day or DVD export day is not a filming date: use what the video shows
 - `+layout.svelte` is minimal — it loads the video store once via `$effect` and provides it via Svelte context with `setContext('videoStore', ...)`
 - Dynamic route `/video/[id]/+page.ts` requires `export const prerender = false` (the `404.html` SPA shell handles routing at runtime)
@@ -153,7 +154,7 @@ Uses `uv` for Python (3.14) and `npm` for the gallery.
 
 ## E2E Tests (Playwright)
 
-- Tests live in `gallery/tests/` (`gallery.spec.ts`, `share.spec.ts`, `root.spec.ts`, `tv.spec.ts`, `play-on-tv.spec.ts`, `admin.spec.ts`).
+- Tests live in `gallery/tests/` (`gallery.spec.ts`, `share.spec.ts`, `root.spec.ts`, `views.spec.ts`, `tv.spec.ts`, `play-on-tv.spec.ts`, `admin.spec.ts`).
 - Card selector: `.grid [role="button"]` — cards are divs with `role="button"`, not `<a>` tags.
 - `mockVideos` fixture type: `ReadonlyArray<object>` (accepts `sampleVideos`, empty `[]`, or mapped arrays).
 - For empty playlists in fixtures: `const x: object[] = sampleVideos.map(v => ({...v, playlists: []}))` .
