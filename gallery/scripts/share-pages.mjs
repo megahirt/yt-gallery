@@ -8,6 +8,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { TV_API } from '../src/lib/tv-api.js';
 
 const escapeHtml = (/** @type {unknown} */ text) =>
 	String(text ?? '').replace(
@@ -47,6 +48,23 @@ const STYLE = `
 	.details { margin-top: 16px; padding: 24px; border-radius: 12px; background: var(--surface); }
 	.meta { margin-top: 10px; font-size: 0.875rem; color: var(--soft); }
 	.description { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 0.9375rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.tv-open { display: flex; align-items: center; gap: 8px; margin: 16px 0 0 auto; padding: 10px 16px; border: 1px solid var(--border); border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 0.9375rem; font-weight: 500; cursor: pointer; }
+	.tv-open:hover { background: var(--surface); }
+	.tv-open svg { width: 20px; height: 20px; }
+	dialog { width: min(26rem, calc(100vw - 32px)); margin: auto; padding: 24px; border: 0; border-radius: 12px; background: var(--bg); color: var(--text); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
+	dialog::backdrop { background: rgba(47, 42, 38, 0.45); }
+	dialog [hidden] { display: none; }
+	dialog h2 { font: 600 1.375rem/1.3 "Playfair Display", serif; }
+	dialog ol { margin: 12px 0; padding-left: 1.25rem; line-height: 1.7; }
+	dialog form { display: flex; gap: 8px; }
+	dialog input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #BFAFA0; border-radius: 8px; background: #fff; color: inherit; font: inherit; letter-spacing: 0.04em; }
+	dialog button { padding: 10px 16px; border: 0; border-radius: 8px; background: #DDD8D0; color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 500; cursor: pointer; }
+	dialog button.primary { background: var(--text); color: var(--bg); }
+	.note { margin-top: 8px; font-size: 0.875rem; color: var(--soft); }
+	.status { margin-top: 12px; }
+	.status:empty { margin: 0; }
+	.status.error { color: #A33A2A; }
+	.buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 	.missing { padding-top: 20vh; text-align: center; }
 `;
 
@@ -115,8 +133,122 @@ const PLAYER_SCRIPT = `
 	})();
 `;
 
+// The same window and the same remembered TV as src/lib/components/PlayOnTv.svelte
+// and src/lib/play-on-tv.ts, without the app: repeat changes in both.
+const TV_BUTTON = `
+	<button type="button" class="tv-open">
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M8 21h8" /><path d="M10.5 8v5l4-2.5z" fill="currentColor" /></svg>
+		Play on TV
+	</button>`;
+const TV_WINDOW = `
+<dialog aria-labelledby="tv-title">
+	<h2 id="tv-title">Play on TV</h2>
+	<div class="link">
+		<ol>
+			<li>On the TV, open the YouTube app.</li>
+			<li>Go to <b>Settings</b>, then <b>Link with TV code</b>.</li>
+			<li>Type the code from the TV here:</li>
+		</ol>
+		<form><input inputmode="numeric" autocomplete="off" required aria-label="TV code" placeholder="123 456 789 012" /><button class="primary">Play</button></form>
+		<p class="note">You only do this once. This browser remembers the TV.</p>
+	</div>
+	<p class="status" role="status"></p>
+	<div class="buttons">
+		<button type="button" class="again primary">Try again</button>
+		<button type="button" class="other">Use another TV</button>
+		<button type="button" class="close">Cancel</button>
+	</div>
+</dialog>`;
+const TV_SCRIPT = `
+	(function () {
+		var KEY = 'linkedTv';
+		var dialog = document.querySelector('dialog');
+		var $ = function (selector) { return dialog.querySelector(selector); };
+		var tv = null;
+		// Answers to a request that was closed or replaced are ignored.
+		var request = 0;
+
+		function saved() {
+			try {
+				var found = JSON.parse(localStorage.getItem(KEY));
+				return found && found.screenId ? found : null;
+			} catch (e) { return null; }
+		}
+		function remember(next) {
+			try {
+				if (next) localStorage.setItem(KEY, JSON.stringify(next));
+				else localStorage.removeItem(KEY);
+			} catch (e) {}
+		}
+		function show(step, text) {
+			$('.link').hidden = step !== 'link';
+			$('.again').hidden = step !== 'error';
+			$('.other').hidden = step !== 'error' && step !== 'sent';
+			$('.close').textContent = step === 'sent' ? 'Done' : 'Cancel';
+			$('.status').textContent = text || '';
+			$('.status').classList.toggle('error', step === 'error' || step === 'link');
+		}
+		function askCode(message) {
+			request++;
+			tv = null;
+			show('link', message);
+			$('input').focus();
+		}
+		// done and failed are only called while this request is the current one.
+		function call(body, done, failed) {
+			var current = ++request;
+			fetch(dialog.dataset.api, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+				.then(function (res) { return res.json().then(function (answer) { return { ok: res.ok, answer: answer }; }); })
+				.catch(function () {
+					return { ok: false, answer: { code: 'failed', message: 'Could not send it to the TV. Check your internet connection and try again.' } };
+				})
+				.then(function (result) {
+					if (current !== request) return;
+					if (result.ok) done(result.answer);
+					else failed(result.answer);
+				});
+		}
+		function play() {
+			show('busy', 'Sending to ' + tv.name + '…');
+			call({ action: 'play', screenId: tv.screenId, videoId: document.querySelector('.player').dataset.id }, function () {
+				show('sent', 'Playing on ' + tv.name + '. Use the TV’s remote to pause or skip.');
+			}, function (error) {
+				if (error.code !== 'unlinked') return show('error', error.message);
+				remember(null);
+				askCode(error.message);
+			});
+		}
+
+		document.querySelector('.tv-open').addEventListener('click', function () {
+			dialog.showModal();
+			tv = saved();
+			if (tv) play();
+			else askCode();
+		});
+		$('form').addEventListener('submit', function (e) {
+			e.preventDefault();
+			show('busy', 'Linking…');
+			call({ action: 'pair', code: $('input').value }, function (linked) {
+				remember(linked);
+				tv = linked;
+				$('input').value = '';
+				play();
+			}, function (error) { askCode(error.message); });
+		});
+		$('.again').addEventListener('click', play);
+		$('.other').addEventListener('click', function () { askCode(); });
+		$('.close').addEventListener('click', function () { dialog.close(); });
+		// A click on the dialog itself, not on what is in it, is one beside the window.
+		dialog.addEventListener('mousedown', function (e) {
+			var box = dialog.getBoundingClientRect();
+			if (e.target === dialog && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) dialog.close();
+		});
+		dialog.addEventListener('close', function () { request++; });
+	})();
+`;
+
 /** The page of one video, as listed in a site's videos.json. */
-export function sharePage(/** @type {any} */ video) {
+export function sharePage(/** @type {any} */ video, /** @type {string} */ tvApi = TV_API) {
 	const { maxres, standard, high } = video.thumbnails ?? {};
 	const picture = maxres ?? standard ?? high;
 	const collections = (video.playlists ?? []).map((/** @type {any} */ p) => p.title);
@@ -143,13 +275,13 @@ export function sharePage(/** @type {any} */ video) {
 			${picture ? `<img src="${escapeHtml(picture.url)}" alt="" />` : ''}
 			<span class="play"><span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg></span></span>
 		</button>
-	</div>
+	</div>${TV_BUTTON}
 	<div class="details">
 		<h1>${escapeHtml(video.title)}</h1>
 		<p class="meta">${escapeHtml(meta)}</p>
 ${collections.length ? `		<p class="meta">From: ${escapeHtml(collections.join(', '))}</p>\n` : ''}${video.description ? `		<p class="description">${escapeHtml(video.description)}</p>\n` : ''}	</div>
-</main>
-<script>${PLAYER_SCRIPT}</script>`
+</main>${TV_WINDOW.replace('<dialog', `<dialog data-api="${escapeHtml(tvApi)}"`)}
+<script>${PLAYER_SCRIPT}${TV_SCRIPT}</script>`
 	);
 }
 

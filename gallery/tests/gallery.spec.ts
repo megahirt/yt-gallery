@@ -357,7 +357,7 @@ test.describe('Video detail page', () => {
 	test('shows a play button to load the YouTube embed', async ({ page }) => {
 		await mockVideos(page);
 		await page.goto('/video/vacationVid1');
-		await expect(page.getByRole('button', { name: /Play/ })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Play Family Vacation 2023' })).toBeVisible();
 	});
 
 	test('shows "Watch on YouTube" link on detail page', async ({ page }) => {

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { sharePage, videosOnce } from '../scripts/share-pages.mjs';
+import { TV_API } from '../src/lib/tv-api.js';
 import { FAKE_YT } from './fixtures/fake-youtube.js';
 import { sampleVideos } from './fixtures/sample-videos.js';
 
@@ -38,7 +39,8 @@ test.describe('Share page (/v/<id>)', () => {
 		const requests = await open(page);
 		await expect(page.locator('a')).toHaveCount(0);
 		await expect(page.locator('nav, aside')).toHaveCount(0);
-		const html = sharePage(video);
+		// The one other address on the page: where Play on TV sends its requests.
+		const html = sharePage(video).replace(TV_API, '');
 		for (const text of ['MegaHirt', 'videos.json', 'sites.json', 'manifest', '/hirt', '/barton', '/cousins', '/work', '?collection=', '/video/']) {
 			expect(html).not.toContain(text);
 		}
@@ -54,7 +56,7 @@ test.describe('Share page (/v/<id>)', () => {
 
 	test('plays in place and goes back to the picture at the end', async ({ page }) => {
 		await open(page);
-		const play = page.getByRole('button', { name: /^Play/ });
+		const play = page.locator('.player').getByRole('button', { name: /^Play/ });
 		await play.click();
 		await expect(play).toBeHidden();
 		const frame = page.frames().find((f) => f.url().includes('/embed/birthdayVid2')) ?? (await page.waitForEvent('framenavigated'));

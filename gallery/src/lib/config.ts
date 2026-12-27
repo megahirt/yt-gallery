@@ -1,3 +1,5 @@
+import { TV_API as DEFAULT_TV_API } from './tv-api.js';
+
 // Each site is built from the same code (scripts/build-sites.mjs). The site's
 // id, name and base path come from build-time env vars, and its videos from
 // the videos.json the fetch pipeline writes for that site.
@@ -10,3 +12,5 @@ export const SITE_ID: string = import.meta.env.VITE_SITE_ID || 'main';
 export const IS_MAIN_SITE: boolean = SITE_ID === 'main';
 export const SITE_NAME: string = import.meta.env.VITE_SITE_NAME || 'MegaHirt Gallery';
 export const SITE_SUBTITLE: string = import.meta.env.VITE_SITE_SUBTITLE || 'Memories In Motion';
+/** Where "Play on TV" sends its requests (see tv-api.js). */
+export const TV_API: string = import.meta.env.VITE_TV_API || DEFAULT_TV_API;

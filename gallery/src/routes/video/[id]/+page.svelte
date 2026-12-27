@@ -8,6 +8,7 @@
 	import { formatFilmedDate, formatUploadDate, videoTime, videoYear } from '$lib/dates';
 	import { tv } from '$lib/tv.svelte';
 	import TvVideo from '$lib/components/tv/TvVideo.svelte';
+	import PlayOnTv from '$lib/components/PlayOnTv.svelte';
 	import VideoCard from '$lib/components/VideoCard.svelte';
 
 	type VideoStore = {
@@ -153,6 +154,7 @@
 							{/if}
 						</svg>
 					</button>
+					<PlayOnTv {video} />
 					<a
 						href="https://www.youtube.com/watch?v={video.id}"
 						target="_blank"

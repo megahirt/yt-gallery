@@ -17,7 +17,7 @@ function sharePages(): Plugin {
 				const video = videos.find((v) => v.id === id);
 				res.statusCode = video ? 200 : 404;
 				res.setHeader('Content-Type', 'text/html; charset=utf-8');
-				res.end(video ? sharePage(video) : unavailablePage());
+				res.end(video ? sharePage(video, server.config.env.VITE_TV_API) : unavailablePage());
 			});
 		}
 	};
