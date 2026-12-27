@@ -69,7 +69,8 @@
 		const params = to.url.searchParams;
 		selectedCollection = params.get('collection');
 		searchQuery = params.get('q') ?? '';
-		view = params.get('view') === 'collection' ? 'collection' : 'date';
+		// The TV's address doesn't say which view it is.
+		if (!tv.on) view = params.get('view') === 'collection' ? 'collection' : 'date';
 	});
 
 	// The list scrolls inside the page, so its place has to be kept by hand.
@@ -255,7 +256,12 @@
 </svelte:head>
 
 {#if tv.on}
-	<TvHome videos={store.videos} query={page.url.searchParams.get('q') ?? ''} />
+	<TvHome
+		videos={store.videos}
+		query={page.url.searchParams.get('q') ?? ''}
+		{view}
+		onview={chooseView}
+	/>
 {:else}
 <div class="flex h-screen" style="background: var(--color-bg);">
 	<!-- Mobile sidebar backdrop -->

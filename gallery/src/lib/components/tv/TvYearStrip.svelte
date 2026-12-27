@@ -1,39 +1,50 @@
 <script lang="ts">
+	import type { View } from '$lib/view';
+
+	// The list down the left side: the years, or the kinds of collection.
 	let {
-		years,
+		items,
+		label,
 		current,
-		onfocusyear,
+		view,
+		onview,
+		onfocusitem,
 		onsearch
 	}: {
-		years: number[];
-		current: number | null;
-		onfocusyear: (year: number) => void;
+		/** `first`: selector of its first card. */
+		items: { id: string; label: string; first: string }[];
+		label: string;
+		current: string | null;
+		view: View;
+		onview: (view: View) => void;
+		onfocusitem: (id: string) => void;
 		/** Voice search, when the TV app offers it. */
 		onsearch?: () => void;
 	} = $props();
 
+	const VIEWS: { id: View; label: string }[] = [
+		{ id: 'date', label: 'By date' },
+		{ id: 'collection', label: 'By collection' }
+	];
+
 	// When focus arrives from a card, Right should return to that card.
-	let returnTo = $state<Record<number, string>>({});
+	let returnTo = $state<Record<string, string>>({});
 
-	function rightTarget(year: number): string {
-		const id = returnTo[year];
-		return id
-			? `.tv-card[data-id="${CSS.escape(id)}"]`
-			: `#tv-year-${year} + .tv-grid .tv-card:first-child`;
-	}
-
-	function onfocus(e: FocusEvent, year: number) {
+	function onfocus(e: FocusEvent, id: string) {
 		const card = (e.relatedTarget as Element | null)?.closest?.('.tv-card');
 		if (card) {
-			returnTo[year] = card.getAttribute('data-id') ?? '';
+			const row = card.closest<HTMLElement>('[data-row]');
+			returnTo[id] = row
+				? `[data-row="${row.dataset.row}"] [data-entry] .tv-card`
+				: `.tv-card[data-id="${CSS.escape(card.getAttribute('data-id') ?? '')}"]`;
 			return;
 		}
-		delete returnTo[year];
-		onfocusyear(year);
+		delete returnTo[id];
+		onfocusitem(id);
 	}
 </script>
 
-<nav class="tv-strip" aria-label="Years">
+<nav class="tv-strip" aria-label={label}>
 	{#if onsearch}
 		<button class="tv-search" type="button" onclick={onsearch}>
 			<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -42,16 +53,24 @@
 			Search
 		</button>
 	{/if}
-	{#each years as year (year)}
+	<div class="tv-views" role="group" aria-label="Show the videos">
+		{#each VIEWS as v (v.id)}
+			<button class="tv-view" type="button" aria-pressed={view === v.id} onclick={() => onview(v.id)}>
+				{v.label}
+			</button>
+		{/each}
+	</div>
+	{#each items as item (item.id)}
 		<button
 			class="tv-year"
-			data-year={year}
-			data-tv-right={rightTarget(year)}
-			aria-current={current === year ? 'true' : undefined}
-			onfocus={(e) => onfocus(e, year)}
-			onclick={() => onfocusyear(year)}
+			class:tv-kind={view === 'collection'}
+			data-year={item.id}
+			data-tv-right={returnTo[item.id] ?? item.first}
+			aria-current={current === item.id ? 'true' : undefined}
+			onfocus={(e) => onfocus(e, item.id)}
+			onclick={() => onfocusitem(item.id)}
 		>
-			{year}
+			{item.label}
 		</button>
 	{/each}
 </nav>
@@ -62,7 +81,7 @@
 		flex-direction: column;
 		gap: 8px;
 		padding: 16px 12px;
-		width: 128px;
+		width: 172px;
 		flex-shrink: 0;
 		overflow-y: auto;
 	}
@@ -93,6 +112,36 @@
 		outline: 4px solid var(--color-text);
 		outline-offset: -2px;
 	}
+	.tv-views {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		margin-bottom: 8px;
+		padding-bottom: 14px;
+		border-bottom: 2px solid var(--color-border);
+	}
+	.tv-view {
+		padding: 9px 6px;
+		font-size: 1.0625rem;
+		font-weight: 600;
+		white-space: nowrap;
+		color: var(--color-text-soft);
+		background: transparent;
+		border: 2px solid transparent;
+		border-radius: 999px;
+		outline: none;
+	}
+	.tv-view[aria-pressed='true'] {
+		color: var(--color-accent);
+		background: var(--color-surface);
+		border-color: var(--color-accent);
+	}
+	.tv-view:focus {
+		background: var(--color-accent);
+		color: #fff;
+		outline: 4px solid var(--color-text);
+		outline-offset: -2px;
+	}
 	.tv-year {
 		font-family: var(--font-heading);
 		font-size: 1.5rem;
@@ -103,6 +152,9 @@
 		color: var(--color-text-soft);
 		text-align: center;
 		outline: none;
+	}
+	.tv-kind {
+		font-size: 1.25rem;
 	}
 	.tv-year[aria-current='true'] {
 		color: var(--color-accent);

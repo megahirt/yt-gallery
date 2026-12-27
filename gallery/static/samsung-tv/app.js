@@ -7,7 +7,8 @@
  * The remote: arrows move the highlight, OK opens or plays and pauses, Back
  * returns to the videos (and leaves the app from the home screen). While a
  * video plays, Left/Right and the remote's rewind and fast-forward skip 10 s.
- * Search, at the top of the years, opens the TV's keyboard.
+ * Search, at the top left, opens the TV's keyboard. Below it, "By date" and
+ * "By collection" choose what the list and the videos are grouped by.
  */
 (function () {
 	'use strict';
@@ -25,6 +26,27 @@
 	var SEEK_S = 10;
 	var YOUTUBE = ['https://www.youtube.com', 'https://www.youtube-nocookie.com'];
 	var MEMORY_KEY = 'tvMemory';
+	// A row of a collection starts with this many cards and grows by as many.
+	var ROW_STEP = 8;
+	// How much of the cards beside the highlighted one stays in view.
+	var PEEK = 60;
+
+	// As KINDS in src/lib/collections.ts: id, heading, name in the left list.
+	var KINDS = [
+		['trip', 'Trips & vacations', 'Trips'],
+		['series', 'Series & shows', 'Series'],
+		['person', 'Growing up', 'Growing up'],
+		['celebration', 'Holidays & celebrations', 'Holidays'],
+		['family', 'Family & friends', 'Family'],
+		['dvd', 'Family DVDs', 'DVDs'],
+		['adventure', 'Sports & adventures', 'Adventures'],
+		['faith', 'Faith & ministry', 'Faith'],
+		['home', 'Home & how-to', 'Home'],
+		['health', 'Health journey', 'Health'],
+		['work', 'Work & projects', 'Work'],
+		['other', 'More collections', 'More'],
+		['playlist', 'YouTube playlists', 'Playlists']
+	];
 
 	var KEY = {
 		LEFT: 37,
@@ -166,6 +188,48 @@
 		});
 	}
 
+	// Collections by kind (src/lib/collections.ts): [{ kind, collections }]
+	function groupByKind(videos) {
+		var byId = {};
+		var all = [];
+		videos.forEach(function (video) {
+			(video.playlists || []).forEach(function (ref) {
+				var c = byId[ref.id];
+				if (!c) {
+					c = byId[ref.id] = { title: ref.title, kind: ref.kind || 'playlist', members: [] };
+					all.push(c);
+				}
+				c.members.push({ video: video, position: typeof ref.position === 'number' ? ref.position : 1e9 });
+			});
+		});
+		all.forEach(function (c) {
+			c.members.sort(function (a, b) {
+				return a.position - b.position || videoTime(a.video) - videoTime(b.video);
+			});
+			c.videos = c.members.map(function (m) {
+				return m.video;
+			});
+			var years = c.videos.map(videoYear);
+			c.first = Math.min.apply(null, years);
+			c.last = Math.max.apply(null, years);
+		});
+		var known = KINDS.map(function (k) {
+			return k[0];
+		});
+		return KINDS.map(function (k) {
+			var list = all.filter(function (c) {
+				return c.kind === k[0] || (k[0] === 'other' && known.indexOf(c.kind) < 0);
+			});
+			list.sort(function (a, b) {
+				var byYear = k[0] === 'trip' ? b.last - a.last || b.first - a.first : 0;
+				return byYear || a.title.localeCompare(b.title);
+			});
+			return { kind: k, collections: list };
+		}).filter(function (g) {
+			return g.collections.length;
+		});
+	}
+
 	function yearsAgoLabel(video, now) {
 		var years = now.getFullYear() - videoYear(video);
 		if (years <= 0) return 'Earlier this year';
@@ -225,13 +289,15 @@
 	}
 
 	// Every word appears in the title, description, tags or collection names.
-	function matches(video, words) {
+	// `names` are the collection names to look in, if not all of the video's.
+	function matches(video, words, names) {
 		var fields = [video.title, video.description]
 			.concat(video.tags || [])
 			.concat(
-				(video.playlists || []).map(function (p) {
-					return p.title;
-				})
+				names ||
+					(video.playlists || []).map(function (p) {
+						return p.title;
+					})
 			)
 			.map(plain);
 		return words.every(function (w) {
@@ -259,17 +325,23 @@
 	var searchButtonEl = null;
 	var searchBoxEl = document.getElementById('search-box');
 	var searchInput = document.getElementById('search-input');
-	var groups = [];
+	var view = 'date'; // or 'collection'
+	var viewButtons = [];
+	// The list on the left (years or kinds of collection) and its headings.
 	var yearButtons = [];
 	var headings = [];
+	// The videos, down the page: { strip, row, videos, el }. `strip` is its
+	// place in the list on the left; `row` is true for one sideways line (a
+	// collection), false for a grid (a year); `at` is the card a row was left at.
+	var groups = [];
 	var cards = []; // [group][index] -> element
 	var memories = [];
 	var memoryIndex = 0;
 	var memoryMainEl = null;
 	var memoryAnotherEl = null;
-	var returnTo = {}; // group -> card index, for Right from the year strip
+	var returnTo = {}; // place in the left list -> { g, i }, for Right from there
 
-	// What is highlighted: { zone: 'year' | 'memory' | 'another' | 'card', g, i }
+	// What is highlighted: { zone: 'search' | 'view' | 'year' | 'memory' | 'another' | 'card', g, i }
 	var focus = null;
 	var focusedEl = null;
 
@@ -278,6 +350,7 @@
 	function elementFor(f) {
 		if (!f) return null;
 		if (f.zone === 'search') return searchButtonEl;
+		if (f.zone === 'view') return viewButtons[f.g];
 		if (f.zone === 'year') return yearButtons[f.g];
 		if (f.zone === 'memory') return memoryMainEl;
 		if (f.zone === 'another') return memoryAnotherEl;
@@ -293,9 +366,10 @@
 		focusedEl = target;
 		target.classList.add('focused');
 		if (f.zone === 'card') {
+			if (groups[f.g].row) followRow(f.g, f.i);
 			reveal(target);
 			loadImagesNear();
-		} else if (f.zone === 'memory' || f.zone === 'another' || f.zone === 'search') {
+		} else if (f.zone === 'memory' || f.zone === 'another' || f.zone === 'search' || f.zone === 'view') {
 			setScroll(0);
 		} else if (f.zone === 'year') {
 			scrollToYear(f.g);
@@ -319,8 +393,32 @@
 		var y = top(node);
 		var bottom = y + node.offsetHeight;
 		var view = scrollEl.clientHeight;
-		if (y - margin < scrollEl.scrollTop) setScroll(y - margin);
+		// Above a row is its collection's name: show that too.
+		var above = focus && focus.zone === 'card' && groups[focus.g].row ? 70 : margin;
+		if (y - above < scrollEl.scrollTop) setScroll(y - above);
 		else if (bottom + margin > scrollEl.scrollTop + view) setScroll(bottom + margin - view);
+	}
+
+	// Remember the place in a row, add cards before its end is in sight, and
+	// scroll it so that a piece of the cards on both sides shows.
+	function followRow(g, i) {
+		var group = groups[g];
+		group.at = i;
+		if (i >= cards[g].length - 4) growRow(g);
+		var cell = cards[g][i].parentNode;
+		var line = group.el;
+		var start = cell.offsetLeft;
+		var end = start + cell.offsetWidth;
+		if (start - PEEK < line.scrollLeft) line.scrollLeft = Math.max(0, start - PEEK);
+		else if (end + PEEK > line.scrollLeft + line.clientWidth) line.scrollLeft = end + PEEK - line.clientWidth;
+	}
+
+	function growRow(g) {
+		var group = groups[g];
+		var have = cards[g].length;
+		group.videos.slice(have, have + ROW_STEP).forEach(function (video) {
+			cards[g].push(addCard(group.el, video));
+		});
 	}
 
 	function scrollToYear(g) {
@@ -334,6 +432,11 @@
 		var current = 0;
 		for (var g = 0; g < headings.length; g++) {
 			if (top(headings[g]) - scrollEl.scrollTop <= 40) current = g;
+		}
+		// Among the rows, go by the highlight: they are scrolled less far up.
+		if (view === 'collection' && focus) {
+			if (focus.zone === 'card') current = groups[focus.g].strip;
+			else if (focus.zone === 'year') current = focus.g;
 		}
 		yearButtons.forEach(function (button, g) {
 			button.classList.toggle('current', g === current);
@@ -359,6 +462,14 @@
 		return card;
 	}
 
+	function addCard(parent, video) {
+		var cell = el('div', 'cell');
+		var card = cardEl(video);
+		cell.appendChild(card);
+		parent.appendChild(cell);
+		return card;
+	}
+
 	// Load thumbnails on and near the screen only (no loading="lazy" here).
 	function loadImagesNear() {
 		var from = scrollEl.scrollTop - scrollEl.clientHeight;
@@ -366,7 +477,8 @@
 		var imgs = scrollEl.querySelectorAll('img[data-src]');
 		for (var k = 0; k < imgs.length; k++) {
 			var y = top(imgs[k]);
-			if (y > from && y < to) {
+			var x = imgs[k].getBoundingClientRect().left;
+			if (y > from && y < to && x < window.innerWidth * 1.5) {
 				imgs[k].src = imgs[k].getAttribute('data-src');
 				imgs[k].removeAttribute('data-src');
 			}
@@ -413,15 +525,97 @@
 		else scrollEl.insertBefore(fresh, scrollEl.firstChild);
 	}
 
+	// Starts a part of the page: its place in the left list and its heading.
+	function addHeading(label, heading) {
+		var button = el('div', 'year' + (view === 'collection' ? ' kind' : ''), label);
+		yearsEl.appendChild(button);
+		yearButtons.push(button);
+		var node = el('h2', 'year-heading', heading);
+		scrollEl.appendChild(node);
+		headings.push(node);
+	}
+
+	function addGroup(videos, row) {
+		var node = el('div', row ? 'row-cards' : 'grid');
+		groups.push({ strip: yearButtons.length - 1, row: row, videos: videos, el: node, at: 0 });
+		cards.push(
+			videos.slice(0, row ? ROW_STEP : videos.length).map(function (video) {
+				return addCard(node, video);
+			})
+		);
+		scrollEl.appendChild(node);
+	}
+
+	function renderYears(videos) {
+		groupByYear(videos).forEach(function (group) {
+			addHeading(String(group.year), String(group.year));
+			addGroup(group.videos, false);
+		});
+	}
+
+	// As src/lib/tv-rows.ts: with search words, a row keeps the videos that
+	// match by themselves or together with the collection's name.
+	function renderCollections(videos, words) {
+		var placed = {};
+		groupByKind(videos).forEach(function (kind) {
+			var started = false;
+			kind.collections.forEach(function (c) {
+				var found = c.videos.filter(function (v) {
+					return !words || matches(v, words, [c.title]);
+				});
+				if (!found.length) return;
+				if (!started) addHeading(kind.kind[2], kind.kind[1]);
+				started = true;
+				found.forEach(function (v) {
+					placed[v.id] = true;
+				});
+				var title = el('h3', 'row-title', c.title);
+				title.appendChild(el('span', '', found.length + (found.length === 1 ? ' video' : ' videos')));
+				scrollEl.appendChild(title);
+				addGroup(found, true);
+			});
+		});
+		var loose = videos.filter(function (v) {
+			return !placed[v.id];
+		});
+		if (loose.length) {
+			addHeading('Others', words ? 'More videos' : 'Not in a collection');
+			addGroup(
+				loose.sort(function (a, b) {
+					return videoTime(b) - videoTime(a);
+				}),
+				false
+			);
+		}
+	}
+
+	function setView(next) {
+		view = next;
+		try {
+			localStorage.setItem(viewKey(), next);
+		} catch (e) {
+			// The choice lasts until the app is closed.
+		}
+		renderHome();
+		setFocus({ zone: 'view', g: next === 'date' ? 0 : 1 });
+		loadImagesNear();
+	}
+
+	// All sites share one domain, and so one localStorage.
+	function viewKey() {
+		return 'view:' + siteBase;
+	}
+
 	function renderHome() {
 		var videos = allVideos;
+		var words = null;
 		if (query) {
-			var words = searchWords(query);
+			words = searchWords(query);
 			videos = allVideos.filter(function (v) {
 				return matches(v, words);
 			});
 		}
-		groups = groupByYear(videos);
+		groups = [];
 		memories = query ? [] : buildMemories(videos);
 		memoryMainEl = null;
 		memoryAnotherEl = null;
@@ -438,6 +632,14 @@
 			'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>';
 		searchButtonEl.appendChild(document.createTextNode('Search'));
 		yearsEl.appendChild(searchButtonEl);
+		var views = el('div', 'views');
+		viewButtons = ['By date', 'By collection'].map(function (label, k) {
+			var chosen = (view === 'collection' ? 1 : 0) === k;
+			var button = el('div', 'view' + (chosen ? ' chosen' : ''), label);
+			views.appendChild(button);
+			return button;
+		});
+		yearsEl.appendChild(views);
 
 		if (query) {
 			scrollEl.appendChild(
@@ -455,27 +657,8 @@
 			showMemory(index);
 		}
 
-		groups.forEach(function (group, g) {
-			var button = el('div', 'year', String(group.year));
-			yearsEl.appendChild(button);
-			yearButtons.push(button);
-
-			var heading = el('h2', 'year-heading', String(group.year));
-			scrollEl.appendChild(heading);
-			headings.push(heading);
-
-			var grid = el('div', 'grid');
-			cards.push(
-				group.videos.map(function (video) {
-					var cell = el('div', 'cell');
-					var card = cardEl(video);
-					cell.appendChild(card);
-					grid.appendChild(cell);
-					return card;
-				})
-			);
-			scrollEl.appendChild(grid);
-		});
+		if (view === 'collection') renderCollections(videos, words);
+		else renderYears(videos);
 
 		if (!groups.length) {
 			if (!query) {
@@ -489,56 +672,80 @@
 		loadImagesNear();
 	}
 
+	// Up or Down into another group: a row where it was left, a grid in the
+	// same column of its first (or, coming from below, last) line.
+	function enterGroup(g, col, fromBelow) {
+		var last = cards[g].length - 1;
+		if (groups[g].row) return setFocus({ zone: 'card', g: g, i: groups[g].at });
+		var start = fromBelow ? Math.floor(last / COLUMNS) * COLUMNS : 0;
+		return setFocus({ zone: 'card', g: g, i: Math.min(start + col, last) });
+	}
+
+	// Right from the top of the left list.
+	function enterVideos() {
+		if (memoryMainEl) setFocus({ zone: 'memory' });
+		else if (cards.length) enterGroup(0, 0, false);
+	}
+
+	// Right or OK on a year or kind: back to the card Left was pressed on, or
+	// else its first videos.
+	function enterFromList(strip) {
+		var back = returnTo[strip];
+		delete returnTo[strip];
+		if (back) return setFocus({ zone: 'card', g: back.g, i: back.i });
+		for (var g = 0; g < groups.length; g++) {
+			if (groups[g].strip === strip) return enterGroup(g, 0, false);
+		}
+	}
+
 	function moveHome(dir) {
 		var f = focus;
 		if (!f) return;
 		if (f.zone === 'card') {
 			var list = cards[f.g];
-			var col = f.i % COLUMNS;
-			var row = Math.floor(f.i / COLUMNS);
-			var lastRow = Math.floor((list.length - 1) / COLUMNS);
+			var isRow = groups[f.g].row;
+			var columns = isRow ? list.length : COLUMNS;
+			var col = f.i % columns;
+			var row = Math.floor(f.i / columns);
+			var lastRow = Math.floor((list.length - 1) / columns);
 			if (dir === 'left') {
 				if (col > 0) setFocus({ zone: 'card', g: f.g, i: f.i - 1 });
 				else {
-					returnTo[f.g] = f.i;
-					setFocus({ zone: 'year', g: f.g });
+					returnTo[groups[f.g].strip] = { g: f.g, i: f.i };
+					setFocus({ zone: 'year', g: groups[f.g].strip });
 				}
 			} else if (dir === 'right') {
-				if (col < COLUMNS - 1 && f.i + 1 < list.length) setFocus({ zone: 'card', g: f.g, i: f.i + 1 });
+				if (col < columns - 1 && f.i + 1 < list.length) setFocus({ zone: 'card', g: f.g, i: f.i + 1 });
 			} else if (dir === 'down') {
-				if (row < lastRow) setFocus({ zone: 'card', g: f.g, i: Math.min(f.i + COLUMNS, list.length - 1) });
-				else if (f.g + 1 < cards.length)
-					setFocus({ zone: 'card', g: f.g + 1, i: Math.min(col, cards[f.g + 1].length - 1) });
+				if (row < lastRow) setFocus({ zone: 'card', g: f.g, i: Math.min(f.i + columns, list.length - 1) });
+				else if (f.g + 1 < cards.length) enterGroup(f.g + 1, isRow ? 0 : col, false);
 			} else if (dir === 'up') {
-				if (row > 0) setFocus({ zone: 'card', g: f.g, i: f.i - COLUMNS });
-				else if (f.g > 0) {
-					var above = cards[f.g - 1];
-					var start = Math.floor((above.length - 1) / COLUMNS) * COLUMNS;
-					setFocus({ zone: 'card', g: f.g - 1, i: Math.min(start + col, above.length - 1) });
-				} else if (memoryMainEl) setFocus({ zone: 'memory' });
+				if (row > 0) setFocus({ zone: 'card', g: f.g, i: f.i - columns });
+				else if (f.g > 0) enterGroup(f.g - 1, isRow ? 0 : col, true);
+				else if (memoryMainEl) setFocus({ zone: 'memory' });
 			}
 		} else if (f.zone === 'search') {
-			if (dir === 'down' && yearButtons.length) setFocus({ zone: 'year', g: 0 });
-			else if (dir === 'right' && memoryMainEl) setFocus({ zone: 'memory' });
-			else if (dir === 'right' && cards.length) setFocus({ zone: 'card', g: 0, i: 0 });
+			if (dir === 'down') setFocus({ zone: 'view', g: 0 });
+			else if (dir === 'right') enterVideos();
+		} else if (f.zone === 'view') {
+			if (dir === 'up') setFocus(f.g > 0 ? { zone: 'view', g: 0 } : { zone: 'search' });
+			else if (dir === 'down' && f.g === 0) setFocus({ zone: 'view', g: 1 });
+			else if (dir === 'down' && yearButtons.length) setFocus({ zone: 'year', g: 0 });
+			else if (dir === 'right') enterVideos();
 		} else if (f.zone === 'year') {
-			if (dir === 'up' && f.g === 0) setFocus({ zone: 'search' });
-			else if (dir === 'up' && f.g > 0) setFocus({ zone: 'year', g: f.g - 1 });
+			if (dir === 'up') setFocus(f.g > 0 ? { zone: 'year', g: f.g - 1 } : { zone: 'view', g: 1 });
 			else if (dir === 'down' && f.g + 1 < yearButtons.length) setFocus({ zone: 'year', g: f.g + 1 });
 			else if (dir === 'right') {
-				var back = returnTo[f.g];
-				delete returnTo[f.g];
-				if (back !== undefined) setFocus({ zone: 'card', g: f.g, i: back });
-				else if (f.g === 0 && memoryMainEl) setFocus({ zone: 'memory' });
-				else setFocus({ zone: 'card', g: f.g, i: 0 });
+				if (returnTo[f.g] === undefined && f.g === 0 && memoryMainEl) setFocus({ zone: 'memory' });
+				else enterFromList(f.g);
 			}
 		} else if (f.zone === 'memory') {
 			if (dir === 'right' && memoryAnotherEl) setFocus({ zone: 'another' });
-			else if (dir === 'down') setFocus({ zone: 'card', g: 0, i: 0 });
+			else if (dir === 'down') enterGroup(0, 0, false);
 			else if (dir === 'left') setFocus({ zone: 'year', g: 0 });
 		} else if (f.zone === 'another') {
 			if (dir === 'left') setFocus({ zone: 'memory' });
-			else if (dir === 'down') setFocus({ zone: 'card', g: 0, i: Math.min(COLUMNS - 1, cards[0].length - 1) });
+			else if (dir === 'down') enterGroup(0, COLUMNS - 1, false);
 		}
 	}
 
@@ -546,15 +753,14 @@
 		var f = focus;
 		if (!f) return;
 		if (f.zone === 'search') openSearch();
+		else if (f.zone === 'view') setView(f.g === 1 ? 'collection' : 'date');
 		else if (f.zone === 'card') openVideo(groups[f.g].videos[f.i]);
 		else if (f.zone === 'memory') openVideo(memories[memoryIndex].video);
 		else if (f.zone === 'another') {
 			showMemory((memoryIndex + 1) % memories.length);
 			setFocus({ zone: 'another' });
 		} else if (f.zone === 'year') {
-			var back = returnTo[f.g];
-			delete returnTo[f.g];
-			setFocus(back !== undefined ? { zone: 'card', g: f.g, i: back } : { zone: 'card', g: f.g, i: 0 });
+			enterFromList(f.g);
 		}
 	}
 
@@ -978,6 +1184,12 @@
 			document.getElementById('site-name').textContent = 'Videos';
 		}
 	);
+
+	try {
+		if (localStorage.getItem(viewKey()) === 'collection') view = 'collection';
+	} catch (e) {
+		// Start by date.
+	}
 
 	registerMediaKeys();
 	document.body.focus();

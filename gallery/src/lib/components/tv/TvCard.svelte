@@ -4,7 +4,15 @@
 	import { base } from '$app/paths';
 	import { formatVideoDate } from '$lib/dates';
 
-	let { video, left }: { video: Video; left?: string } = $props();
+	// left, right, up, down: a CSS selector for what the remote goes to, where
+	// the nearest thing on screen would be wrong.
+	let {
+		video,
+		left,
+		right,
+		up,
+		down
+	}: { video: Video; left?: string; right?: string; up?: string; down?: string } = $props();
 
 	const thumbnail = $derived(video.thumbnails.standard ?? video.thumbnails.high);
 
@@ -19,6 +27,9 @@
 	tabindex="0"
 	data-id={video.id}
 	data-tv-left={left}
+	data-tv-right={right}
+	data-tv-up={up}
+	data-tv-down={down}
 	onclick={open}
 	onkeydown={(e) => e.key === 'Enter' && open()}
 >

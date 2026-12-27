@@ -4,7 +4,7 @@
 	import { base } from '$app/paths';
 	import { buildMemories, memoryMeta } from '$lib/memories';
 
-	let { videos, left }: { videos: Video[]; left?: string } = $props();
+	let { videos, left, down }: { videos: Video[]; left?: string; down?: string } = $props();
 
 	const KEY = 'tvMemory';
 
@@ -65,6 +65,7 @@
 			tabindex="0"
 			data-id={memory.video.id}
 			data-tv-left={left}
+			data-tv-down={down}
 			aria-label="Watch {memory.video.title}"
 			onclick={open}
 			onkeydown={(e) => e.key === 'Enter' && open()}

@@ -1,22 +1,22 @@
 import type { PlaylistRef, Video } from '$lib/types';
 import { videoTime, videoYear } from '$lib/dates';
 
-/** The kinds of catalog collection, in the order they are shown. */
-export const KINDS: { id: string; label: string }[] = [
-	{ id: 'trip', label: 'Trips & vacations' },
-	{ id: 'series', label: 'Series & shows' },
-	{ id: 'person', label: 'Growing up' },
-	{ id: 'celebration', label: 'Holidays & celebrations' },
-	{ id: 'family', label: 'Family & friends' },
-	{ id: 'dvd', label: 'Family DVDs' },
-	{ id: 'adventure', label: 'Sports & adventures' },
-	{ id: 'faith', label: 'Faith & ministry' },
-	{ id: 'home', label: 'Home & how-to' },
-	{ id: 'health', label: 'Health journey' },
-	{ id: 'work', label: 'Work & projects' },
-	{ id: 'other', label: 'More collections' },
+/** The kinds of catalog collection, in the order they are shown; `short` is for the TV's narrow list. */
+export const KINDS: { id: string; label: string; short: string }[] = [
+	{ id: 'trip', label: 'Trips & vacations', short: 'Trips' },
+	{ id: 'series', label: 'Series & shows', short: 'Series' },
+	{ id: 'person', label: 'Growing up', short: 'Growing up' },
+	{ id: 'celebration', label: 'Holidays & celebrations', short: 'Holidays' },
+	{ id: 'family', label: 'Family & friends', short: 'Family' },
+	{ id: 'dvd', label: 'Family DVDs', short: 'DVDs' },
+	{ id: 'adventure', label: 'Sports & adventures', short: 'Adventures' },
+	{ id: 'faith', label: 'Faith & ministry', short: 'Faith' },
+	{ id: 'home', label: 'Home & how-to', short: 'Home' },
+	{ id: 'health', label: 'Health journey', short: 'Health' },
+	{ id: 'work', label: 'Work & projects', short: 'Work' },
+	{ id: 'other', label: 'More collections', short: 'More' },
 	// YouTube playlists that no catalog collection replaces.
-	{ id: 'playlist', label: 'YouTube playlists' }
+	{ id: 'playlist', label: 'YouTube playlists', short: 'Playlists' }
 ];
 
 export function kindLabel(kind: string): string {
@@ -40,6 +40,7 @@ export interface Collection {
 export interface KindGroup {
 	kind: string;
 	label: string;
+	short: string;
 	collections: Collection[];
 }
 
@@ -82,7 +83,7 @@ export function groupByKind(collections: Collection[]): KindGroup[] {
 			(c) => c.kind === k.id || (k.id === 'other' && !KINDS.some((x) => x.id === c.kind))
 		);
 		if (k.id === 'trip') list.sort((a, b) => b.years[1] - a.years[1] || b.years[0] - a.years[0]);
-		return { kind: k.id, label: k.label, collections: list };
+		return { kind: k.id, label: k.label, short: k.short, collections: list };
 	}).filter((g) => g.collections.length > 0);
 }
 
