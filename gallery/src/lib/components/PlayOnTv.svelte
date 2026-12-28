@@ -1,23 +1,37 @@
 <script lang="ts">
-	import { linkedTv, pairTv, playOnTv, rememberTv, TvError, type LinkedTv } from '$lib/play-on-tv';
+	import { linkedTvs, pairTv, playOnTv, rememberTvs, TvError, type LinkedTv } from '$lib/play-on-tv';
 	import type { Video } from '$lib/types';
 
 	let { video }: { video: Video } = $props();
 
 	let dialog: HTMLDialogElement;
 	let input = $state<HTMLInputElement>();
+	let list = $state<HTMLUListElement>();
+	let tvs = $state<LinkedTv[]>([]);
+	/** The one being played on. */
 	let tv = $state<LinkedTv | null>(null);
 	let code = $state('');
-	let step = $state<'link' | 'busy' | 'sent' | 'error'>('link');
+	let name = $state('');
+	let step = $state<'choose' | 'edit' | 'link' | 'busy' | 'sent' | 'error'>('link');
 	let error = $state('');
 	// Answers to a request that was closed or replaced are ignored.
 	let request = 0;
 
 	function open() {
 		dialog.showModal();
-		tv = linkedTv();
-		if (tv) play();
+		tvs = linkedTvs();
+		code = name = '';
+		if (tvs.length === 1) play(tvs[0]);
+		else if (tvs.length) choose();
 		else askCode();
+	}
+
+	function choose() {
+		request++;
+		tv = null;
+		error = '';
+		step = 'choose';
+		setTimeout(() => list?.querySelector('button')?.focus());
 	}
 
 	function askCode(message = '') {
@@ -29,34 +43,53 @@
 		setTimeout(() => input?.focus());
 	}
 
+	function setTvs(next: LinkedTv[]) {
+		tvs = next;
+		rememberTvs(next);
+	}
+	const without = (gone: LinkedTv) => tvs.filter((t) => t.screenId !== gone.screenId);
+
+	function rename(item: LinkedTv, to: string) {
+		if (to.trim()) setTvs(tvs.map((t) => (t.screenId === item.screenId ? { ...t, name: to.trim() } : t)));
+	}
+
+	function remove(item: LinkedTv) {
+		setTvs(without(item));
+		if (!tvs.length) askCode();
+	}
+
 	async function link(event: SubmitEvent) {
 		event.preventDefault();
 		const current = ++request;
 		step = 'busy';
+		error = '';
 		try {
 			const linked = await pairTv(code);
-			rememberTv(linked);
+			// Linking a TV again keeps the name it was given.
+			const before = tvs.find((t) => t.screenId === linked.screenId);
+			linked.name = name.trim() || before?.name || linked.name;
+			setTvs([...without(linked), linked]);
 			if (current !== request) return;
-			tv = linked;
-			code = '';
-			await play();
+			code = name = '';
+			await play(linked);
 		} catch (e) {
 			if (current === request) askCode((e as Error).message);
 		}
 	}
 
-	async function play() {
-		if (!tv) return;
+	async function play(on: LinkedTv) {
+		tv = on;
 		const current = ++request;
 		step = 'busy';
 		error = '';
 		try {
-			await playOnTv(tv.screenId, video.id);
+			await playOnTv(on.screenId, video.id);
 			if (current === request) step = 'sent';
 		} catch (e) {
 			if (current !== request) return;
 			if (e instanceof TvError && e.code === 'unlinked') {
-				rememberTv(null);
+				setTvs(without(on));
+				name = on.name;
 				askCode(e.message);
 			} else {
 				error = (e as Error).message;
@@ -83,7 +116,20 @@
 	<div class="window">
 		<h2 id="play-on-tv-title">Play on TV</h2>
 
-		{#if step === 'link'}
+		{#if step === 'choose' || step === 'edit'}
+			<ul bind:this={list}>
+				{#each tvs as item (item.screenId)}
+					<li>
+						{#if step === 'edit'}
+							<input value={item.name} onchange={(e) => rename(item, e.currentTarget.value)} aria-label="Name of {item.name}" />
+							<button onclick={() => remove(item)} aria-label="Remove {item.name}">Remove</button>
+						{:else}
+							<button class="tv" onclick={() => play(item)}>{item.name}</button>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{:else if step === 'link'}
 			<ol>
 				<li>On the TV, open the YouTube app.</li>
 				<li>Go to <b>Settings</b>, then <b>Link with TV code</b>.</li>
@@ -91,9 +137,10 @@
 			</ol>
 			<form onsubmit={link}>
 				<input bind:this={input} bind:value={code} inputmode="numeric" autocomplete="off" required aria-label="TV code" placeholder="123 456 789 012" />
+				<input bind:value={name} autocomplete="off" maxlength="40" aria-label="Name for this TV" placeholder="Name, like Living room" />
 				<button class="primary">Play</button>
 			</form>
-			<p class="note">You only do this once. This browser remembers the TV.</p>
+			<p class="note">You only do this once for each TV. This browser remembers it.</p>
 		{/if}
 
 		<p class="status" class:error role="status">
@@ -108,12 +155,19 @@
 
 		<div class="buttons">
 			{#if step === 'error'}
-				<button class="primary" onclick={play}>Try again</button>
+				<button class="primary" onclick={() => tv && play(tv)}>Try again</button>
 			{/if}
 			{#if step === 'error' || step === 'sent'}
-				<button onclick={() => askCode()}>Use another TV</button>
+				<button onclick={choose}>Use another TV</button>
 			{/if}
-			<button onclick={() => dialog.close()}>{step === 'sent' ? 'Done' : 'Cancel'}</button>
+			{#if step === 'choose'}
+				<button onclick={() => (step = 'edit')}>Edit</button>
+				<button onclick={() => askCode()}>Add a TV</button>
+			{/if}
+			{#if step === 'edit' || (step === 'link' && tvs.length)}
+				<button onclick={choose}>Back</button>
+			{/if}
+			<button onclick={() => dialog.close()}>{step === 'sent' || step === 'edit' ? 'Done' : 'Cancel'}</button>
 		</div>
 	</div>
 </dialog>
@@ -163,8 +217,15 @@
 
 	form {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 8px;
 	}
+	form input { flex-basis: 100%; }
+	form button { margin-left: auto; }
+
+	ul { margin-top: 12px; }
+	ul li { display: flex; gap: 8px; }
+	ul li + li { margin-top: 8px; }
 
 	input {
 		flex: 1;
@@ -202,6 +263,14 @@
 		font-size: var(--text-small);
 		font-weight: 500;
 		cursor: pointer;
+	}
+	.window button.tv {
+		flex: 1;
+		min-width: 0;
+		padding: 14px 16px;
+		font-size: 1rem;
+		text-align: left;
+		overflow-wrap: anywhere;
 	}
 	.window button.primary {
 		background: var(--color-text);

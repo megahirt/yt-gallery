@@ -56,9 +56,15 @@ const STYLE = `
 	dialog [hidden] { display: none; }
 	dialog h2 { font: 600 1.375rem/1.3 "Playfair Display", serif; }
 	dialog ol { margin: 12px 0; padding-left: 1.25rem; line-height: 1.7; }
-	dialog form { display: flex; gap: 8px; }
+	dialog form { display: flex; flex-wrap: wrap; gap: 8px; }
+	dialog form input { flex-basis: 100%; }
+	dialog form button { margin-left: auto; }
+	dialog ul { margin-top: 12px; padding: 0; list-style: none; }
+	dialog ul li { display: flex; gap: 8px; }
+	dialog ul li + li { margin-top: 8px; }
 	dialog input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid #BFAFA0; border-radius: 8px; background: #fff; color: inherit; font: inherit; letter-spacing: 0.04em; }
 	dialog button { padding: 10px 16px; border: 0; border-radius: 8px; background: #DDD8D0; color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 500; cursor: pointer; }
+	dialog button.tv { flex: 1; min-width: 0; padding: 14px 16px; font-size: 1rem; text-align: left; overflow-wrap: anywhere; }
 	dialog button.primary { background: var(--text); color: var(--bg); }
 	.note { margin-top: 8px; font-size: 0.875rem; color: var(--soft); }
 	.status { margin-top: 12px; }
@@ -133,7 +139,7 @@ const PLAYER_SCRIPT = `
 	})();
 `;
 
-// The same window and the same remembered TV as src/lib/components/PlayOnTv.svelte
+// The same window and the same remembered TVs as src/lib/components/PlayOnTv.svelte
 // and src/lib/play-on-tv.ts, without the app: repeat changes in both.
 const TV_BUTTON = `
 	<button type="button" class="tv-open">
@@ -143,19 +149,23 @@ const TV_BUTTON = `
 const TV_WINDOW = `
 <dialog aria-labelledby="tv-title">
 	<h2 id="tv-title">Play on TV</h2>
+	<ul></ul>
 	<div class="link">
 		<ol>
 			<li>On the TV, open the YouTube app.</li>
 			<li>Go to <b>Settings</b>, then <b>Link with TV code</b>.</li>
 			<li>Type the code from the TV here:</li>
 		</ol>
-		<form><input inputmode="numeric" autocomplete="off" required aria-label="TV code" placeholder="123 456 789 012" /><button class="primary">Play</button></form>
-		<p class="note">You only do this once. This browser remembers the TV.</p>
+		<form><input inputmode="numeric" autocomplete="off" required aria-label="TV code" placeholder="123 456 789 012" /><input class="name" autocomplete="off" maxlength="40" aria-label="Name for this TV" placeholder="Name, like Living room" /><button class="primary">Play</button></form>
+		<p class="note">You only do this once for each TV. This browser remembers it.</p>
 	</div>
 	<p class="status" role="status"></p>
 	<div class="buttons">
 		<button type="button" class="again primary">Try again</button>
 		<button type="button" class="other">Use another TV</button>
+		<button type="button" class="edit">Edit</button>
+		<button type="button" class="add">Add a TV</button>
+		<button type="button" class="back">Back</button>
 		<button type="button" class="close">Cancel</button>
 	</div>
 </dialog>`;
@@ -164,35 +174,80 @@ const TV_SCRIPT = `
 		var KEY = 'linkedTv';
 		var dialog = document.querySelector('dialog');
 		var $ = function (selector) { return dialog.querySelector(selector); };
-		var tv = null;
+		// All that are remembered, and the one being played on.
+		var tvs = [], tv = null;
 		// Answers to a request that was closed or replaced are ignored.
 		var request = 0;
 
 		function saved() {
 			try {
-				var found = JSON.parse(localStorage.getItem(KEY));
-				return found && found.screenId ? found : null;
-			} catch (e) { return null; }
+				// Until v1.24 this was a single TV, not a list.
+				return [].concat(JSON.parse(localStorage.getItem(KEY)) || []).filter(function (t) { return t && t.screenId; });
+			} catch (e) { return []; }
 		}
-		function remember(next) {
+		function setTvs(next) {
+			tvs = next;
 			try {
-				if (next) localStorage.setItem(KEY, JSON.stringify(next));
+				if (next.length) localStorage.setItem(KEY, JSON.stringify(next));
 				else localStorage.removeItem(KEY);
 			} catch (e) {}
 		}
+		function without(gone) {
+			return tvs.filter(function (t) { return t.screenId !== gone.screenId; });
+		}
 		function show(step, text) {
+			$('ul').hidden = step !== 'choose' && step !== 'edit';
 			$('.link').hidden = step !== 'link';
 			$('.again').hidden = step !== 'error';
 			$('.other').hidden = step !== 'error' && step !== 'sent';
-			$('.close').textContent = step === 'sent' ? 'Done' : 'Cancel';
+			$('.edit').hidden = $('.add').hidden = step !== 'choose';
+			$('.back').hidden = step !== 'edit' && !(step === 'link' && tvs.length);
+			$('.close').textContent = step === 'sent' || step === 'edit' ? 'Done' : 'Cancel';
 			$('.status').textContent = text || '';
 			$('.status').classList.toggle('error', step === 'error' || step === 'link');
+		}
+		function button(text, label, act) {
+			var made = document.createElement('button');
+			made.type = 'button';
+			made.textContent = text;
+			if (label) made.setAttribute('aria-label', label);
+			made.addEventListener('click', act);
+			return made;
+		}
+		function choose() { list('choose'); }
+		function list(step) {
+			request++;
+			tv = null;
+			$('ul').textContent = '';
+			tvs.forEach(function (item) {
+				var li = document.createElement('li');
+				if (step === 'choose') {
+					li.appendChild(button(item.name, '', function () { play(item); })).className = 'tv';
+				} else {
+					var name = document.createElement('input');
+					name.value = item.name;
+					name.setAttribute('aria-label', 'Name of ' + item.name);
+					name.addEventListener('change', function () {
+						if (name.value.trim()) item.name = name.value.trim();
+						setTvs(tvs);
+					});
+					li.appendChild(name);
+					li.appendChild(button('Remove', 'Remove ' + item.name, function () {
+						setTvs(without(item));
+						if (tvs.length) list('edit');
+						else askCode();
+					}));
+				}
+				$('ul').appendChild(li);
+			});
+			show(step);
+			if (step === 'choose') $('ul button').focus();
 		}
 		function askCode(message) {
 			request++;
 			tv = null;
 			show('link', message);
-			$('input').focus();
+			$('form input').focus();
 		}
 		// done and failed are only called while this request is the current one.
 		function call(body, done, failed) {
@@ -208,35 +263,44 @@ const TV_SCRIPT = `
 					else failed(result.answer);
 				});
 		}
-		function play() {
+		function play(on) {
+			tv = on;
 			show('busy', 'Sending to ' + tv.name + '…');
 			call({ action: 'play', screenId: tv.screenId, videoId: document.querySelector('.player').dataset.id }, function () {
 				show('sent', 'Playing on ' + tv.name + '. Use the TV’s remote to pause or skip.');
 			}, function (error) {
 				if (error.code !== 'unlinked') return show('error', error.message);
-				remember(null);
+				setTvs(without(on));
+				$('.name').value = on.name;
 				askCode(error.message);
 			});
 		}
 
 		document.querySelector('.tv-open').addEventListener('click', function () {
 			dialog.showModal();
-			tv = saved();
-			if (tv) play();
+			tvs = saved();
+			$('form').reset();
+			if (tvs.length === 1) play(tvs[0]);
+			else if (tvs.length) choose();
 			else askCode();
 		});
 		$('form').addEventListener('submit', function (e) {
 			e.preventDefault();
 			show('busy', 'Linking…');
-			call({ action: 'pair', code: $('input').value }, function (linked) {
-				remember(linked);
-				tv = linked;
-				$('input').value = '';
-				play();
+			call({ action: 'pair', code: $('form input').value }, function (linked) {
+				// Linking a TV again keeps the name it was given.
+				var before = tvs.filter(function (t) { return t.screenId === linked.screenId; })[0];
+				linked.name = $('.name').value.trim() || (before && before.name) || linked.name;
+				setTvs(without(linked).concat(linked));
+				$('form').reset();
+				play(linked);
 			}, function (error) { askCode(error.message); });
 		});
-		$('.again').addEventListener('click', play);
-		$('.other').addEventListener('click', function () { askCode(); });
+		$('.again').addEventListener('click', function () { play(tv); });
+		$('.other').addEventListener('click', choose);
+		$('.back').addEventListener('click', choose);
+		$('.edit').addEventListener('click', function () { list('edit'); });
+		$('.add').addEventListener('click', function () { askCode(); });
 		$('.close').addEventListener('click', function () { dialog.close(); });
 		// A click on the dialog itself, not on what is in it, is one beside the window.
 		dialog.addEventListener('mousedown', function (e) {

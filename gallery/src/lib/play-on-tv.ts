@@ -1,6 +1,6 @@
 // Playing a video in the YouTube app on a TV (server/play-on-tv.php does the
-// talking to YouTube). A TV is linked once with the code it shows; this browser
-// remembers it, for every site of the gallery, and nothing else does.
+// talking to YouTube). Each TV is linked once with the code it shows; this browser
+// remembers them, for every site of the gallery, and nothing else does.
 import { TV_API } from '$lib/config';
 
 export type LinkedTv = { screenId: string; name: string };
@@ -17,21 +17,23 @@ export class TvError extends Error {
 
 const KEY = 'linkedTv';
 
-export function linkedTv(): LinkedTv | null {
+/** The TVs this browser remembers, in the order they were linked. */
+export function linkedTvs(): LinkedTv[] {
 	try {
-		const tv = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-		return tv?.screenId ? tv : null;
+		// Until v1.24 this was a single TV, not a list.
+		const saved = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+		return [saved].flat().filter((tv) => tv?.screenId);
 	} catch {
-		return null;
+		return [];
 	}
 }
 
-export function rememberTv(tv: LinkedTv | null) {
+export function rememberTvs(tvs: LinkedTv[]) {
 	try {
-		if (tv) localStorage.setItem(KEY, JSON.stringify(tv));
+		if (tvs.length) localStorage.setItem(KEY, JSON.stringify(tvs));
 		else localStorage.removeItem(KEY);
 	} catch {
-		// Without localStorage the TV has to be linked again each time.
+		// Without localStorage the TVs have to be linked again each time.
 	}
 }
 

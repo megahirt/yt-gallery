@@ -3,6 +3,7 @@ import { sharePage } from '../scripts/share-pages.mjs';
 import { sampleVideos } from './fixtures/sample-videos.js';
 
 const TV = { screenId: 's1', name: 'Living room' };
+const TWO = [TV, { screenId: 's2', name: 'Basement' }];
 type Answer = { status?: number; body: object };
 
 const PAGES = { 'gallery page': '/video/birthdayVid2', 'share page': '/v/birthdayVid2' };
@@ -78,7 +79,52 @@ for (const [name, address] of Object.entries(PAGES)) test.describe(`Play on TV, 
 	test('another TV can be used', async ({ page }) => {
 		await open(page, [{ body: { name: TV.name } }], TV);
 		await page.getByRole('button', { name: 'Use another TV' }).click();
+		await page.getByRole('button', { name: 'Add a TV' }).click();
 		await expect(page.getByLabel('TV code')).toBeVisible();
+	});
+
+	test('a second TV is added with a name, next to one remembered by an older version', async ({ page }) => {
+		const sent = await open(page, [{ body: { name: 'TV' } }, { body: { screenId: 's2', name: 'TV' } }, { body: { name: 'TV' } }], TV);
+		await page.getByRole('button', { name: 'Use another TV' }).click();
+		await page.getByRole('button', { name: 'Add a TV' }).click();
+		await page.getByLabel('TV code').fill('123456789012');
+		await page.getByLabel('Name for this TV').fill('Basement');
+		await page.keyboard.press('Enter');
+		await expect(page.getByText('Playing on Basement')).toBeVisible();
+		expect(sent.at(-1)).toMatchObject({ action: 'play', screenId: 's2' });
+		expect(JSON.parse((await saved(page))!)).toEqual([TV, { screenId: 's2', name: 'Basement' }]);
+	});
+
+	test('with several TVs it asks which one', async ({ page }) => {
+		const sent = await open(page, [{ body: { name: 'TV' } }], TWO);
+		await expect(page.getByRole('button', { name: 'Living room' })).toBeFocused();
+		expect(sent).toEqual([]);
+		await page.getByRole('button', { name: 'Basement' }).click();
+		await expect(page.getByText('Playing on Basement')).toBeVisible();
+		expect(sent).toEqual([{ action: 'play', screenId: 's2', videoId: 'birthdayVid2' }]);
+	});
+
+	test('TVs can be renamed and removed', async ({ page }) => {
+		await open(page, [], TWO);
+		const dialog = page.getByRole('dialog', { name: 'Play on TV' });
+		await dialog.getByRole('button', { name: 'Edit' }).click();
+		await dialog.getByLabel('Name of Basement').fill('Den');
+		await dialog.getByRole('button', { name: 'Back' }).click();
+		await expect(dialog.getByRole('button', { name: 'Den' })).toBeVisible();
+		await dialog.getByRole('button', { name: 'Edit' }).click();
+		await dialog.getByRole('button', { name: 'Remove Living room' }).click();
+		expect(JSON.parse((await saved(page))!)).toEqual([{ screenId: 's2', name: 'Den' }]);
+		await dialog.getByRole('button', { name: 'Remove Den' }).click();
+		await expect(dialog.getByLabel('TV code')).toBeVisible();
+		expect(await saved(page)).toBeNull();
+	});
+
+	test('only the TV that is no longer linked is forgotten', async ({ page }) => {
+		await open(page, [{ status: 400, body: { code: 'unlinked', message: 'This TV is no longer linked.' } }], TWO);
+		await page.getByRole('button', { name: 'Basement' }).click();
+		await expect(page.getByText('This TV is no longer linked.')).toBeVisible();
+		await expect(page.getByLabel('Name for this TV')).toHaveValue('Basement');
+		expect(JSON.parse((await saved(page))!)).toEqual([TV]);
 	});
 
 	test('says so when the server can’t be reached', async ({ page }) => {
