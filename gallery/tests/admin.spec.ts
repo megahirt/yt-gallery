@@ -38,20 +38,6 @@ test.describe('Admin page — layout and navigation', () => {
 	test('shows the Admin heading', async ({ page }) => {
 		await expect(page.getByRole('heading', { name: 'Admin' })).toBeVisible();
 	});
-
-	test('shows "Refresh Video Data" button linking to GitHub Actions', async ({ page }) => {
-		const refreshLink = page.getByRole('link', { name: 'Refresh Video Data' });
-		await expect(refreshLink).toBeVisible();
-
-		const href = await refreshLink.getAttribute('href');
-		expect(href).toContain('github.com');
-		expect(href).toContain('fetch-videos.yml');
-	});
-
-	test('"Refresh Video Data" link opens in a new tab', async ({ page }) => {
-		const refreshLink = page.getByRole('link', { name: 'Refresh Video Data' });
-		await expect(refreshLink).toHaveAttribute('target', '_blank');
-	});
 });
 
 // ---------------------------------------------------------------------------

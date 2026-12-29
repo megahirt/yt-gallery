@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { Video } from '$lib/types';
 	import { base } from '$app/paths';
+	import { IS_MAIN_SITE } from '$lib/config';
+	import ReloadSetup from '$lib/components/ReloadSetup.svelte';
 
 	let videos: Video[] = $state([]);
 	let loading = $state(true);
@@ -28,17 +30,9 @@
 </svelte:head>
 
 <div class="space-y-4">
-	<div class="flex items-center justify-between">
-		<h1 class="text-2xl font-bold">Admin</h1>
-		<a
-			href="https://github.com/megahirt/yt-gallery/actions/workflows/fetch-videos.yml"
-			target="_blank"
-			rel="noopener noreferrer"
-			class="btn preset-filled-primary-500"
-		>
-			Refresh Video Data
-		</a>
-	</div>
+	<h1 class="text-2xl font-bold">Admin</h1>
+
+	{#if IS_MAIN_SITE}<ReloadSetup />{/if}
 
 	{#if loading}
 		<p class="text-surface-600-400">Loading...</p>

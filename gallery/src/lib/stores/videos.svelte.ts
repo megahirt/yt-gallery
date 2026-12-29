@@ -91,6 +91,20 @@ function createVideoStore() {
 		return site !== null;
 	}
 
+	/** Gets the shown site's list again, just published → how many videos are new. */
+	async function refresh(): Promise<number> {
+		const mine = request;
+		// The changing address gets past copies kept along the way.
+		const res = await fetch(`${chosen?.path ?? base}/${chosen ? 'videos.json' : VIDEOS_PATH}?t=${Date.now()}`, { cache: 'no-store' });
+		if (!res.ok) throw new Error('The videos are reloaded. Reload the page to see them.');
+		const loaded = (await res.json()) as Video[];
+		// Another site was chosen meanwhile, and that got its new list itself.
+		if (mine !== request) return 0;
+		const known = new Set(videos.map((v) => v.id));
+		videos = loaded;
+		return loaded.filter((v) => !known.has(v.id)).length;
+	}
+
 	async function loadPublishedLazy(existing: Video[]) {
 		if (!PUBLISHED_VIDEOS_URL) return;
 		try {
@@ -167,6 +181,7 @@ function createVideoStore() {
 		},
 		showSite,
 		showSiteWith,
+		refresh,
 		load
 	};
 }

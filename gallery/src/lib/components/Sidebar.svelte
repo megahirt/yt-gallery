@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { base } from '$app/paths';
 	import type { KindGroup } from '$lib/collections';
-	import { SITE_NAME } from '$lib/config';
+	import { IS_MAIN_SITE, SITE_NAME } from '$lib/config';
 	import { PUBLIC_BUILD_VERSION } from '$env/static/public';
+	import ReloadVideos from './ReloadVideos.svelte';
 	import SiteSwitcher from './SiteSwitcher.svelte';
 
 	const version = PUBLIC_BUILD_VERSION || 'dev';
@@ -107,6 +108,7 @@
 	<div class="sidebar-footer mt-auto flex flex-col gap-3 border-t px-4 py-3" style="border-color: var(--color-border);">
 		<!-- Another site has other collections. -->
 		<SiteSwitcher onswitch={() => (selectedCollection = null)} />
+		{#if IS_MAIN_SITE}<ReloadVideos />{/if}
 		<p class="version">{version}</p>
 	</div>
 </aside>
