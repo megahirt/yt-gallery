@@ -7,12 +7,14 @@
  * The remote: arrows move the highlight, OK opens or plays and pauses, Back
  * returns to the videos (and leaves the app from the home screen). While a
  * video plays, Left/Right and the remote's rewind and fast-forward skip 10 s.
- * Search, at the top left, opens the TV's keyboard. Below it, "By date" and
- * "By collection" choose what the list and the videos are grouped by.
+ * Search, at the top left, opens the TV's keyboard. Below it, "By
+ * collection" and "By date" choose what the list and the videos are grouped by.
  */
 (function () {
 	'use strict';
 
+	// The two buttons that choose the view, from the top.
+	var VIEWS = [['collection', 'By collection'], ['date', 'By date']];
 	var COLUMNS = 4;
 	var EXPAND_AFTER_MS = 3000;
 	// `autoplay=1` often leaves the player loaded but not playing on a TV, so
@@ -325,7 +327,7 @@
 	var searchButtonEl = null;
 	var searchBoxEl = document.getElementById('search-box');
 	var searchInput = document.getElementById('search-input');
-	var view = 'date'; // or 'collection'
+	var view = 'collection'; // or 'date'
 	var viewButtons = [];
 	// The list on the left (years or kinds of collection) and its headings.
 	var yearButtons = [];
@@ -597,7 +599,7 @@
 			// The choice lasts until the app is closed.
 		}
 		renderHome();
-		setFocus({ zone: 'view', g: next === 'date' ? 0 : 1 });
+		setFocus({ zone: 'view', g: next === VIEWS[0][0] ? 0 : 1 });
 		loadImagesNear();
 	}
 
@@ -633,9 +635,8 @@
 		searchButtonEl.appendChild(document.createTextNode('Search'));
 		yearsEl.appendChild(searchButtonEl);
 		var views = el('div', 'views');
-		viewButtons = ['By date', 'By collection'].map(function (label, k) {
-			var chosen = (view === 'collection' ? 1 : 0) === k;
-			var button = el('div', 'view' + (chosen ? ' chosen' : ''), label);
+		viewButtons = VIEWS.map(function (v) {
+			var button = el('div', 'view' + (view === v[0] ? ' chosen' : ''), v[1]);
 			views.appendChild(button);
 			return button;
 		});
@@ -753,7 +754,7 @@
 		var f = focus;
 		if (!f) return;
 		if (f.zone === 'search') openSearch();
-		else if (f.zone === 'view') setView(f.g === 1 ? 'collection' : 'date');
+		else if (f.zone === 'view') setView(VIEWS[f.g][0]);
 		else if (f.zone === 'card') openVideo(groups[f.g].videos[f.i]);
 		else if (f.zone === 'memory') openVideo(memories[memoryIndex].video);
 		else if (f.zone === 'another') {
@@ -1186,9 +1187,9 @@
 	);
 
 	try {
-		if (localStorage.getItem(viewKey()) === 'collection') view = 'collection';
+		if (localStorage.getItem(viewKey()) === 'date') view = 'date';
 	} catch (e) {
-		// Start by date.
+		// Start by collection.
 	}
 
 	registerMediaKeys();

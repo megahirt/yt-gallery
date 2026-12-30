@@ -322,7 +322,7 @@
 	}
 	.tv-title {
 		font-family: var(--font-heading);
-		font-size: 2rem;
+		font-size: 1.75rem;
 		font-weight: 700;
 		line-height: 1.25;
 		color: var(--color-text);
@@ -332,7 +332,7 @@
 		flex-wrap: wrap;
 		gap: 6px;
 		margin-top: 10px;
-		font-size: 1.125rem;
+		font-size: 1rem;
 		color: var(--color-text-soft);
 	}
 	.tv-tags {
@@ -346,7 +346,7 @@
 		color: var(--color-text);
 		border-radius: 999px;
 		padding: 4px 14px;
-		font-size: 1rem;
+		font-size: 0.9375rem;
 	}
 	.tv-tag-accent {
 		background: var(--color-text);
@@ -354,7 +354,7 @@
 	}
 	.tv-description {
 		margin-top: 20px;
-		font-size: 1.125rem;
+		font-size: 1rem;
 		line-height: 1.5;
 		color: var(--color-text);
 		white-space: pre-wrap;

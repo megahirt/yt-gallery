@@ -86,14 +86,14 @@
 	.tv-row-title {
 		margin: 12px 0 0 8px;
 		font-family: var(--font-heading);
-		font-size: 1.5rem;
+		font-size: 1.25rem;
 		font-weight: 600;
 		line-height: 1.3;
 	}
 	.tv-row-title span {
 		margin-left: 10px;
 		font-family: var(--font-body);
-		font-size: 1rem;
+		font-size: 0.875rem;
 		font-weight: 400;
 		color: var(--color-text-soft);
 	}
@@ -105,7 +105,7 @@
 		scrollbar-width: none;
 		/* Up to the edges of the scroller, with room for the highlight. */
 		margin: 0 -24px;
-		padding: 18px 24px 20px;
+		padding: 14px 24px 16px;
 	}
 	.tv-row-cards::-webkit-scrollbar {
 		display: none;

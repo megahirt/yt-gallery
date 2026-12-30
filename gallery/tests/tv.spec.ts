@@ -1,6 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { sampleVideos } from './fixtures/sample-videos.js';
 import { FAKE_YT } from './fixtures/fake-youtube.js';
+import { glideStep } from '../src/lib/tv-glide.js';
+
+// Most of this is about the list by date, which is the second choice.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('view:main', 'date')));
 
 /**
  * Intercept the /videos.json request and respond with the provided data.
@@ -227,6 +231,86 @@ test.describe('TV home', () => {
 		await card.focus();
 		await page.keyboard.press('Enter');
 		await expect(page).toHaveURL(new RegExp(`/video/${id}$`));
+	});
+});
+
+test.describe('TV scrolling', () => {
+	test('keeps up while the button is held', () => {
+		// A new row, 250 px further, every 50 ms.
+		let at = 0;
+		let to = 0;
+		for (let press = 1; press <= 20; press++) {
+			to += 250;
+			for (let f = 0; f < 3; f++) {
+				const next = glideStep(at, to, 1000 / 60, 660);
+				expect(next).toBeGreaterThan(at);
+				at = next;
+			}
+			expect(to - at).toBeLessThanOrEqual(660 * 0.35);
+		}
+		for (let f = 0; f < 60; f++) at = glideStep(at, to, 1000 / 60, 660);
+		expect(at).toBe(to);
+	});
+
+	// What the TV app does at each press (tv-nav.js).
+	const press = (page: Page, dir: string) =>
+		page.evaluate((dir) => {
+			const next = document.querySelector<HTMLElement>(document.activeElement!.getAttribute(`data-tv-${dir}`)!)!;
+			next.focus({ preventScroll: true });
+			next.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+		}, dir);
+
+	for (const view of ['date', 'collection']) {
+		test(`${view}: the highlight stays on the screen while pressing down and up`, async ({ page }) => {
+			await page.setViewportSize({ width: 1280, height: 720 });
+			const lists = manyYears.map((v, i) => ({
+				...v,
+				playlists: [{ id: `c${i % 8}`, title: `Trip ${i % 8}`, kind: 'trip' }]
+			}));
+			await mockVideos(page, lists);
+			await page.goto(`/?tv=1&view=${view}`);
+			await page.locator('.tv-memory-main').focus();
+			const top = () => page.locator('.tv-scroll').evaluate((e) => e.scrollTop);
+			let before = -1;
+			for (let i = 0; i < 7; i++) {
+				await press(page, 'down');
+				await page.waitForTimeout(60);
+				await expect(page.locator('.tv-card:focus')).toBeInViewport({ ratio: 0.5, timeout: 1 });
+				if (i > 1) expect(await top()).toBeGreaterThan(before);
+				before = await top();
+			}
+			for (let i = 0; i < 7; i++) await press(page, 'up');
+			await expect(page.locator('.tv-memory-main')).toBeFocused();
+			await expect.poll(top).toBe(0);
+		});
+	}
+
+	test('down goes to the last card of a shorter row, then to the next year', async ({ page }) => {
+		await mockVideos(page, manyYears.slice(0, 14)); // 8 of 2024, 6 of 2022
+		await page.goto('/?tv=1');
+		await page.locator('#tv-year-2022 + .tv-grid .tv-card').nth(3).focus();
+		await press(page, 'down');
+		await expect(page.locator('#tv-year-2022 + .tv-grid .tv-card').nth(5)).toBeFocused();
+		await press(page, 'up');
+		await press(page, 'up');
+		await expect(page.locator('#tv-year-2024 + .tv-grid .tv-card').nth(5)).toBeFocused();
+	});
+});
+
+test.describe('on the TV itself', () => {
+	test.use({
+		userAgent: 'Mozilla/5.0 (Linux; Android 12) Chrome/120 HirtVideosTV/1.0',
+		viewport: { width: 960, height: 540 },
+		isMobile: true,
+		deviceScaleFactor: 2
+	});
+
+	test('is laid out 1280 wide, and a row of videos shows below the memory', async ({ page }) => {
+		await mockVideos(page, manyYears);
+		await page.goto('/?view=collection');
+		await expect(page.locator('.tv-card').first()).toBeVisible();
+		expect(await page.evaluate(() => innerWidth)).toBe(1280);
+		await expect(page.locator('.tv-card').first()).toBeInViewport({ ratio: 1 });
 	});
 });
 

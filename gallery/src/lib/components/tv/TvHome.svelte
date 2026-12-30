@@ -5,6 +5,7 @@
 	import type { Video } from '$lib/types';
 	import { SITE_NAME } from '$lib/config';
 	import { groupByYear } from '$lib/tv-groups';
+	import { createGlide } from '$lib/tv-glide';
 	import { buildTvRows } from '$lib/tv-rows';
 	import type { View } from '$lib/view';
 	import { voiceWords, matchesVoice } from '$lib/voice-search';
@@ -18,7 +19,7 @@
 	let {
 		videos,
 		query = '',
-		view = 'date',
+		view = 'collection',
 		onview = () => {}
 	}: { videos: Video[]; query?: string; view?: View; onview?: (view: View) => void } = $props();
 
@@ -40,6 +41,23 @@
 	const rowEntry = (index: number) => `[data-row="${index}"] [data-entry] .tv-card`;
 	const LOOSE = 'none';
 	const looseFirst = `#tv-year-${LOOSE} + .tv-grid .tv-card:first-child`;
+
+	const cardOf = (video?: Video) => video && `.tv-card[data-id="${CSS.escape(video.id)}"]`;
+
+	// Where the arrows go from card `i` of a grid, `before` and `after` being the
+	// grids around it. Said here, so the TV app doesn't have to compare every card
+	// on the page at each press, which is slow when a button is held down.
+	function around(list: Video[], i: number, before?: Video[], after?: Video[]) {
+		const column = i % columns;
+		const lastRow = (l: Video[]) => Math.floor((l.length - 1) / columns) * columns;
+		const at = (l: Video[], n: number) => cardOf(l[Math.min(n, l.length - 1)]);
+		return {
+			left: column > 0 ? at(list, i - 1) : undefined,
+			right: column < columns - 1 ? at(list, i + 1) : at(list, i),
+			up: i >= columns ? at(list, i - columns) : before && at(before, lastRow(before) + column),
+			down: i < lastRow(list) ? at(list, i + columns) : after ? at(after, column) : at(list, i)
+		};
+	}
 
 	// What the strip on the left lists, and where Right goes from each.
 	const items = $derived(
@@ -70,6 +88,17 @@
 	let scroller = $state<HTMLElement>();
 	let current = $state<string | null>(null);
 
+	const glide = $derived(scroller && createGlide(scroller));
+	$effect(() => () => glide?.stop());
+
+	// The TV app highlights something and then asks the browser to scroll it to
+	// the middle, smoothly; see tv-glide.ts for why that is done here instead.
+	function onfocusin(e: FocusEvent) {
+		const item = e.target as HTMLElement;
+		item.scrollIntoView = () => glide?.toMiddle(item);
+		updateCurrent();
+	}
+
 	function headingOffset(id: string): number | null {
 		const heading = scroller?.querySelector<HTMLElement>(`#tv-year-${id}`);
 		if (!heading || !scroller) return null;
@@ -77,6 +106,7 @@
 	}
 
 	function scrollToItem(id: string) {
+		glide?.stop();
 		// The first one goes back to the very top, so "Remember this?" shows.
 		if (scroller && id === items[0]?.id) {
 			scroller.scrollTo({ top: 0 });
@@ -141,7 +171,7 @@
 				onfocusitem={scrollToItem}
 				onsearch={hasVoice ? () => window.HirtTV?.voiceSearch() : undefined}
 			/>
-			<div class="tv-scroll" bind:this={scroller} onscroll={updateCurrent} onfocusin={updateCurrent}>
+			<div class="tv-scroll" bind:this={scroller} onscroll={updateCurrent} {onfocusin}>
 				{#if query.trim()}
 					<h1 class="tv-results">Results for “{query}”</h1>
 				{:else}
@@ -173,23 +203,28 @@
 							</h2>
 							<div class="tv-grid">
 								{#each looseVideos as video, i (video.id)}
+									{@const to = around(looseVideos, i)}
 									<TvCard
 										{video}
-										left={i % columns === 0 ? `button.tv-year[data-year="${LOOSE}"]` : undefined}
-										up={i < columns && rowCount ? rowEntry(rowCount - 1) : undefined}
+										{...to}
+										left={to.left ?? `button.tv-year[data-year="${LOOSE}"]`}
+										up={to.up ?? (rowCount ? rowEntry(rowCount - 1) : undefined)}
 									/>
 								{/each}
 							</div>
 						</div>
 					{/if}
 				{:else}
-					{#each groups as group (group.year)}
+					{#each groups as group, g (group.year)}
 						<h2 class="tv-year-heading" id="tv-year-{group.year}">{group.year}</h2>
 						<div class="tv-grid">
 							{#each group.videos as video, i (video.id)}
+								{@const to = around(group.videos, i, groups[g - 1]?.videos, groups[g + 1]?.videos)}
 								<TvCard
 									{video}
-									left={i % columns === 0 ? `button.tv-year[data-year="${group.year}"]` : undefined}
+									{...to}
+									left={to.left ?? `button.tv-year[data-year="${group.year}"]`}
+									up={to.up ?? (query.trim() ? undefined : '.tv-memory-main')}
 								/>
 							{/each}
 						</div>
@@ -210,7 +245,7 @@
 		overflow: hidden;
 	}
 	.tv-top {
-		padding: 16px 32px 8px;
+		padding: 14px 24px 4px;
 		flex-shrink: 0;
 	}
 	.tv-results {
@@ -222,7 +257,7 @@
 	}
 	.tv-site {
 		font-family: var(--font-heading);
-		font-size: 2rem;
+		font-size: 1.5rem;
 		font-weight: 600;
 	}
 	.tv-body {
@@ -244,8 +279,8 @@
 	}
 	.tv-year-heading {
 		font-family: var(--font-heading);
-		font-size: 2rem;
-		margin: 16px 0 8px 8px;
+		font-size: 1.5rem;
+		margin: 14px 0 6px 8px;
 		color: var(--color-text-soft);
 		scroll-margin-top: 8px;
 	}

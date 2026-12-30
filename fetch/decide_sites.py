@@ -5,7 +5,7 @@ A local page for deciding which collections are on which site.
     uv run decide_sites.py             # starts the page and opens it
 
 The first column has every collection of the base site, which always has them
-all. Drag one to Hirt Family, Barton Family or Cousins to put it on that site
+all. Drag one to Nana and Papa, Barton Family or Cousins to put it on that site
 too, or tick the sites on its card. Those sites show all the videos in their
 collections. Collections with only work videos belong to /work and aren't here.
 

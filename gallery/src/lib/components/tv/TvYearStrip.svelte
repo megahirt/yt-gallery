@@ -23,8 +23,8 @@
 	} = $props();
 
 	const VIEWS: { id: View; label: string }[] = [
-		{ id: 'date', label: 'By date' },
-		{ id: 'collection', label: 'By collection' }
+		{ id: 'collection', label: 'By collection' },
+		{ id: 'date', label: 'By date' }
 	];
 
 	// When focus arrives from a card, Right should return to that card.
@@ -79,8 +79,8 @@
 	.tv-strip {
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
-		padding: 16px 12px;
+		gap: 4px;
+		padding: 12px;
 		width: 172px;
 		flex-shrink: 0;
 		overflow-y: auto;
@@ -91,8 +91,8 @@
 		justify-content: center;
 		gap: 6px;
 		margin-bottom: 8px;
-		padding: 10px 8px;
-		font-size: 1.125rem;
+		padding: 8px;
+		font-size: 1rem;
 		font-weight: 600;
 		color: var(--color-text);
 		background: var(--color-surface);
@@ -122,7 +122,7 @@
 	}
 	.tv-view {
 		padding: 9px 6px;
-		font-size: 1.0625rem;
+		font-size: 1rem;
 		font-weight: 600;
 		white-space: nowrap;
 		color: var(--color-text-soft);
@@ -144,8 +144,8 @@
 	}
 	.tv-year {
 		font-family: var(--font-heading);
-		font-size: 1.5rem;
-		padding: 10px 12px;
+		font-size: 1.25rem;
+		padding: 8px 12px;
 		border: 0;
 		border-radius: var(--radius-sm);
 		background: transparent;
@@ -154,7 +154,7 @@
 		outline: none;
 	}
 	.tv-kind {
-		font-size: 1.25rem;
+		font-size: 1.125rem;
 	}
 	.tv-year[aria-current='true'] {
 		color: var(--color-accent);

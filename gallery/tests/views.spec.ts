@@ -9,30 +9,30 @@ const byDate = (page: Page) => page.getByRole('button', { name: 'By date' });
 const byCollection = (page: Page) => page.getByRole('button', { name: 'By collection' });
 const row = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 
-test('opens by date and switches to a row per collection and back', async ({ page }) => {
+test('opens with a row per collection and switches to by date and back', async ({ page }) => {
 	await open(page);
-	await expect(byDate(page)).toHaveAttribute('aria-pressed', 'true');
-	await expect(row(page, 'Birthdays')).toHaveCount(0);
-
-	await byCollection(page).click();
+	await expect(byCollection(page)).toHaveAttribute('aria-pressed', 'true');
 	await expect(row(page, 'Birthdays')).toBeVisible();
 	await expect(row(page, 'Vacations').getByText('Family Vacation 2023')).toBeVisible();
-	await expect(page).toHaveURL(/view=collection/);
 
 	await byDate(page).click();
 	await expect(row(page, 'Birthdays')).toHaveCount(0);
 	await expect(page.locator('.grid [role="button"]')).toHaveCount(sampleVideos.length);
+	await expect(page).toHaveURL(/view=date/);
+
+	await byCollection(page).click();
+	await expect(row(page, 'Birthdays')).toBeVisible();
 	await expect(page).not.toHaveURL(/view=/);
 });
 
 test('remembers the choice, but a link can ask for a view', async ({ page }) => {
 	await open(page);
-	await byCollection(page).click();
+	await byDate(page).click();
 	await page.goto('/');
-	await expect(row(page, 'Birthdays')).toBeVisible();
-	await page.goto('/?view=date');
 	await expect(byDate(page)).toHaveAttribute('aria-pressed', 'true');
 	await expect(row(page, 'Birthdays')).toHaveCount(0);
+	await page.goto('/?view=collection');
+	await expect(row(page, 'Birthdays')).toBeVisible();
 });
 
 test('See all opens the collection, and Back returns to the rows', async ({ page }) => {

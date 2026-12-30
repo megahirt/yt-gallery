@@ -30,7 +30,7 @@ test.describe('TV by collection', () => {
 	test.beforeEach(async ({ page }) => {
 		await mock(page);
 		await page.goto('/?tv=1');
-		await page.getByRole('button', { name: 'By collection' }).click();
+		await expect(page.locator('.tv-card').first()).toBeVisible();
 	});
 
 	const row = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
@@ -55,10 +55,11 @@ test.describe('TV by collection', () => {
 		await expect(page.locator('h3.tv-row-title')).toHaveText([/Trip 1\s+20 videos/, /Trip 2\s+2 videos/, /The Show\s+6 videos/]);
 	});
 
-	test('keeps the choice, and By date goes back to the years', async ({ page }) => {
-		await page.goto('/?tv=1');
+	test('By date lists the years, and is kept', async ({ page }) => {
 		await expect(row(page, 'Trip 1')).toBeVisible();
 		await page.getByRole('button', { name: 'By date' }).click();
+		await expect(page.locator('button.tv-year')).toHaveText(['2024', '2022', '2021', '2020']);
+		await page.goto('/?tv=1');
 		await expect(page.locator('button.tv-year')).toHaveText(['2024', '2022', '2021', '2020']);
 	});
 
@@ -123,8 +124,11 @@ test.describe('Samsung TV page', () => {
 	});
 
 	test('by date: the remote goes through the years as before', async ({ page }) => {
+		await press(page, 'Left', 'Up');
+		await expect(at(page)).toHaveText('By date');
+		await press(page, 'OK');
 		await expect(page.locator('.year')).toHaveText(['2024', '2022', '2021', '2020']);
-		await press(page, 'Down');
+		await press(page, 'Right', 'Down');
 		await expect(at(page)).toContainText('Video a');
 		await press(page, 'Down', 'Down', 'Down', 'Down', 'Down');
 		await expect(at(page)).toContainText('Video s');
@@ -135,14 +139,10 @@ test.describe('Samsung TV page', () => {
 	});
 
 	test('by collection: rows, with the place in each kept', async ({ page }) => {
-		await press(page, 'Left', 'Up');
-		await expect(at(page)).toHaveText('By collection');
-		await press(page, 'OK');
-		await expect(at(page)).toHaveText('By collection');
 		await expect(page.locator('.year')).toHaveText(['Trips', 'Series', 'Others']);
 		await expect(page.locator('.row-title')).toHaveText(['Trip 120 videos', 'Trip 22 videos', 'The Show6 videos']);
 
-		await press(page, 'Down', 'Down', 'Up', 'Right', 'Down');
+		await press(page, 'Down');
 		await expect(at(page)).toContainText('Video a0');
 		await press(page, ...Array(25).fill('Right'));
 		await expect(at(page)).toContainText('Video a19');
@@ -171,7 +171,7 @@ test.describe('Samsung TV page', () => {
 	});
 
 	test('by collection: search', async ({ page }) => {
-		await press(page, 'Left', 'Up', 'OK', 'Up', 'Up', 'OK');
+		await press(page, 'Left', 'Up', 'Up', 'Up', 'OK');
 		await page.keyboard.type('the show');
 		await page.keyboard.press('Enter');
 		await expect(page.locator('.row-title')).toHaveText(['The Show6 videos']);

@@ -70,7 +70,7 @@
 		selectedCollection = params.get('collection');
 		searchQuery = params.get('q') ?? '';
 		// The TV's address doesn't say which view it is.
-		if (!tv.on) view = params.get('view') === 'collection' ? 'collection' : 'date';
+		if (!tv.on) view = params.get('view') === 'date' ? 'date' : 'collection';
 	});
 
 	// The list scrolls inside the page, so its place has to be kept by hand.
@@ -92,7 +92,7 @@
 		sortBy !== 'videoDate'
 			? u.searchParams.set('sort', sortBy)
 			: u.searchParams.delete('sort');
-		view !== 'date' ? u.searchParams.set('view', view) : u.searchParams.delete('view');
+		view !== 'collection' ? u.searchParams.set('view', view) : u.searchParams.delete('view');
 		density !== 'medium'
 			? u.searchParams.set('density', density)
 			: u.searchParams.delete('density');
@@ -348,7 +348,7 @@
 		<div class="main-content flex-1 overflow-y-auto" bind:this={content}>
 			{#if !selectedCollection}
 				<div class="views px-4 pt-3" role="group" aria-label="Show the videos">
-					{#each [['date', 'By date'], ['collection', 'By collection']] as [id, label] (id)}
+					{#each [['collection', 'By collection'], ['date', 'By date']] as [id, label] (id)}
 						<button type="button" aria-pressed={view === id} onclick={() => chooseView(id as View)}>{label}</button>
 					{/each}
 				</div>

@@ -3,6 +3,13 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<script>
+			// TVs say their screen is 960 wide, which makes everything huge. The TV
+			// layout is made for 1280; the TV app fits that to the screen.
+			if (navigator.userAgent.includes('HirtVideosTV')) {
+				document.querySelector('meta[name="viewport"]').content = 'width=1280';
+			}
+		</script>
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
 		<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@400;600;700&display=swap" rel="stylesheet" />

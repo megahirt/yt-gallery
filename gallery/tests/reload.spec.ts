@@ -42,7 +42,7 @@ test.describe('Reload from YouTube', () => {
 
 	test('starts the job, waits for it and shows the new video', async ({ page }) => {
 		const started = await mock(page);
-		await page.goto('/');
+		await page.goto('/?view=date');
 		await button(page).click();
 		await expect(button(page)).toBeDisabled();
 		await expect(page.getByText('This takes about 2 minutes')).toBeVisible();

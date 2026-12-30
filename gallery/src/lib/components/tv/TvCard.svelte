@@ -84,12 +84,12 @@
 		border-radius: 4px;
 		background: rgba(0, 0, 0, 0.75);
 		color: #fff;
-		font-size: 1rem;
+		font-size: 0.875rem;
 	}
 	.tv-card-title {
 		margin-top: 8px;
 		font-family: var(--font-body);
-		font-size: 1.125rem;
+		font-size: 1rem;
 		font-weight: 600;
 		line-height: 1.3;
 		color: var(--color-text);
@@ -101,7 +101,7 @@
 	}
 	.tv-card-date {
 		margin-top: 2px;
-		font-size: 1rem;
+		font-size: 0.875rem;
 		color: var(--color-text-soft);
 	}
 </style>

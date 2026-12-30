@@ -58,7 +58,7 @@ SITE_PATHS_FILE = HERE / "catalog" / "site_paths.json"
 # switcher, `title` the name shown at the top of the site itself.
 SITES = [
     {"id": "family", "label": "All Family", "title": "MegaHirt Gallery", "path": "/family"},
-    {"id": "hirt", "label": "Hirt Family", "title": "Hirt Family Videos", "path": "/hirt", "picks": True},
+    {"id": "hirt", "label": "Nana and Papa", "title": "Nana and Papa's Videos", "path": "/hirt", "picks": True},
     {"id": "barton", "label": "Barton Family", "title": "Barton Family Videos", "path": "/barton", "picks": True},
     {"id": "cousins", "label": "Cousins", "title": "Cousins Videos", "path": "/cousins", "picks": True},
     {"id": "work", "label": "Work", "title": "MegaHirt Work Videos", "path": "/work"},

@@ -1,6 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { sampleVideos } from './fixtures/sample-videos.js';
 
+// These are about the list by date, which is the second choice.
+test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('view:main', 'date')));
+
 function escapeRegExp(value: string): string {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -462,7 +465,7 @@ test.describe('Video detail page', () => {
 test.describe('Site switcher', () => {
 	const sites = [
 		{ id: 'family', label: 'All Family', path: '', count: 3 },
-		{ id: 'hirt', label: 'Hirt Family', path: '/hirt', count: 1 },
+		{ id: 'hirt', label: 'Nana and Papa', path: '/hirt', count: 1 },
 		{ id: 'work', label: 'Work', path: '/work', count: 1 },
 		{ id: 'other', label: 'Other', path: '/other', count: 0 },
 	];
@@ -484,15 +487,15 @@ test.describe('Site switcher', () => {
 		await expect(menu).toBeHidden();
 		await trigger(page).click();
 		// "Other" has no videos, so it is not offered.
-		await expect(menu.getByRole('button')).toHaveText([/^All Family/, /^Hirt Family/, /^Work/]);
-		await menu.getByRole('button', { name: 'Hirt Family' }).click();
+		await expect(menu.getByRole('button')).toHaveText([/^All Family/, /^Nana and Papa/, /^Work/]);
+		await menu.getByRole('button', { name: 'Nana and Papa' }).click();
 
 		const cards = page.locator('.grid [role="button"]');
 		await expect(cards).toHaveCount(1);
 		await expect(cards).toContainText('Talent Show');
 		await expect(menu).toBeHidden();
-		await expect(trigger(page)).toContainText('Hirt Family');
-		await expect(page).toHaveURL(/\/\?site=hirt$/);
+		await expect(trigger(page)).toContainText('Nana and Papa');
+		await expect(page).toHaveURL(/[?&]site=hirt$/);
 
 		await page.reload();
 		await expect(cards).toContainText('Talent Show');
@@ -500,7 +503,7 @@ test.describe('Site switcher', () => {
 		await trigger(page).click();
 		await menu.getByRole('button', { name: /^All Family/ }).click();
 		await expect(cards).toHaveCount(sampleVideos.length);
-		await expect(page).toHaveURL(/\/$/);
+		await expect(page).toHaveURL(/\/\?view=date$/);
 	});
 
 	test('the choice lasts while going to a video and back', async ({ page }) => {
@@ -508,7 +511,7 @@ test.describe('Site switcher', () => {
 		await page.locator('.grid [role="button"]').click();
 		await expect(page.getByRole('heading', { level: 1, name: 'Talent Show' })).toBeVisible();
 		await page.getByRole('link', { name: 'Back to Gallery' }).click();
-		await expect(trigger(page)).toContainText('Hirt Family');
+		await expect(trigger(page)).toContainText('Nana and Papa');
 		await expect(page.locator('.grid [role="button"]')).toHaveCount(1);
 	});
 
@@ -529,7 +532,7 @@ test.describe('Site switcher', () => {
 		await page.route('**/hirt/videos.json', (route) => route.fulfill({ json: shows }));
 		await page.goto('/?collection=Shows');
 		await expect(page.locator('.grid [role="button"]')).toContainText('Talent Show');
-		await expect(trigger(page)).toContainText('Hirt Family');
+		await expect(trigger(page)).toContainText('Nana and Papa');
 	});
 
 	test('a link with the old title of a collection opens it', async ({ page }) => {
@@ -537,7 +540,7 @@ test.describe('Site switcher', () => {
 		await mockVideos(page, [{ ...sampleVideos[0], playlists: [ref] }, sampleVideos[1]]);
 		await page.goto('/?collection=Aunts%20and%20Cousins');
 		await expect(page.locator('.grid [role="button"]')).toHaveCount(1);
-		await expect(page).toHaveURL(/collection=Hirt\+Aunts$/);
+		await expect(page).toHaveURL(/collection=Hirt\+Aunts&view=date$/);
 	});
 
 	test('a video that is on no site is reported as not found', async ({ page }) => {
