@@ -9,7 +9,8 @@
 		view,
 		onview,
 		onfocusitem,
-		onsearch
+		onsearch,
+		onphone
 	}: {
 		/** `first`: selector of its first card. */
 		items: { id: string; label: string; first: string }[];
@@ -20,6 +21,8 @@
 		onfocusitem: (id: string) => void;
 		/** Voice search, when the TV app offers it. */
 		onsearch?: () => void;
+		/** Shows the code to link a phone. */
+		onphone: () => void;
 	} = $props();
 
 	const VIEWS: { id: View; label: string }[] = [
@@ -53,6 +56,12 @@
 			Search
 		</button>
 	{/if}
+	<button class="tv-search tv-link" type="button" onclick={onphone}>
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+			<rect x="7" y="2.5" width="10" height="19" rx="2" /><path d="M11 18.5h2" />
+		</svg>
+		Phone
+	</button>
 	<div class="tv-views" role="group" aria-label="Show the videos">
 		{#each VIEWS as v (v.id)}
 			<button class="tv-view" type="button" aria-pressed={view === v.id} onclick={() => onview(v.id)}>

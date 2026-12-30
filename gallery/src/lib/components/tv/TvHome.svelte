@@ -6,6 +6,7 @@
 	import { SITE_NAME } from '$lib/config';
 	import { groupByYear } from '$lib/tv-groups';
 	import { createGlide } from '$lib/tv-glide';
+	import { clearQueue } from '$lib/tv-remote.svelte';
 	import { buildTvRows } from '$lib/tv-rows';
 	import type { View } from '$lib/view';
 	import { voiceWords, matchesVoice } from '$lib/voice-search';
@@ -13,6 +14,7 @@
 	import TvRow from './TvRow.svelte';
 	import TvYearStrip from './TvYearStrip.svelte';
 	import TvMemory from './TvMemory.svelte';
+	import TvPhone from './TvPhone.svelte';
 
 	type VideoStore = { loading: boolean; error: string };
 
@@ -74,8 +76,10 @@
 	);
 
 	let hasVoice = $state(false);
+	let linking = $state(false);
 
 	onMount(() => {
+		clearQueue();
 		hasVoice = typeof window.HirtTV?.voiceSearch === 'function';
 		window.__tvVoiceResult = (text: string) => {
 			goto(`${base}/?q=${encodeURIComponent(text)}`);
@@ -170,6 +174,7 @@
 				{onview}
 				onfocusitem={scrollToItem}
 				onsearch={hasVoice ? () => window.HirtTV?.voiceSearch() : undefined}
+				onphone={() => (linking = true)}
 			/>
 			<div class="tv-scroll" bind:this={scroller} onscroll={updateCurrent} {onfocusin}>
 				{#if query.trim()}
@@ -234,6 +239,10 @@
 		{/if}
 	</div>
 </div>
+
+{#if linking}
+	<TvPhone onclose={() => (linking = false)} />
+{/if}
 
 <style>
 	.tv-home {

@@ -325,6 +325,7 @@
 	var allVideos = [];
 	var query = '';
 	var searchButtonEl = null;
+	var phoneButtonEl = null;
 	var searchBoxEl = document.getElementById('search-box');
 	var searchInput = document.getElementById('search-input');
 	var view = 'collection'; // or 'date'
@@ -343,7 +344,7 @@
 	var memoryAnotherEl = null;
 	var returnTo = {}; // place in the left list -> { g, i }, for Right from there
 
-	// What is highlighted: { zone: 'search' | 'view' | 'year' | 'memory' | 'another' | 'card', g, i }
+	// What is highlighted: { zone: 'search' | 'phone' | 'view' | 'year' | 'memory' | 'another' | 'card', g, i }
 	var focus = null;
 	var focusedEl = null;
 
@@ -352,6 +353,7 @@
 	function elementFor(f) {
 		if (!f) return null;
 		if (f.zone === 'search') return searchButtonEl;
+		if (f.zone === 'phone') return phoneButtonEl;
 		if (f.zone === 'view') return viewButtons[f.g];
 		if (f.zone === 'year') return yearButtons[f.g];
 		if (f.zone === 'memory') return memoryMainEl;
@@ -371,7 +373,7 @@
 			if (groups[f.g].row) followRow(f.g, f.i);
 			reveal(target);
 			loadImagesNear();
-		} else if (f.zone === 'memory' || f.zone === 'another' || f.zone === 'search' || f.zone === 'view') {
+		} else if (f.zone === 'memory' || f.zone === 'another' || f.zone === 'search' || f.zone === 'phone' || f.zone === 'view') {
 			setScroll(0);
 		} else if (f.zone === 'year') {
 			scrollToYear(f.g);
@@ -634,6 +636,11 @@
 			'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>';
 		searchButtonEl.appendChild(document.createTextNode('Search'));
 		yearsEl.appendChild(searchButtonEl);
+		phoneButtonEl = el('div', 'search');
+		phoneButtonEl.innerHTML =
+			'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg>';
+		phoneButtonEl.appendChild(document.createTextNode('Phone'));
+		yearsEl.appendChild(phoneButtonEl);
 		var views = el('div', 'views');
 		viewButtons = VIEWS.map(function (v) {
 			var button = el('div', 'view' + (view === v[0] ? ' chosen' : ''), v[1]);
@@ -726,10 +733,14 @@
 				else if (memoryMainEl) setFocus({ zone: 'memory' });
 			}
 		} else if (f.zone === 'search') {
-			if (dir === 'down') setFocus({ zone: 'view', g: 0 });
+			if (dir === 'down') setFocus({ zone: 'phone' });
+			else if (dir === 'right') enterVideos();
+		} else if (f.zone === 'phone') {
+			if (dir === 'up') setFocus({ zone: 'search' });
+			else if (dir === 'down') setFocus({ zone: 'view', g: 0 });
 			else if (dir === 'right') enterVideos();
 		} else if (f.zone === 'view') {
-			if (dir === 'up') setFocus(f.g > 0 ? { zone: 'view', g: 0 } : { zone: 'search' });
+			if (dir === 'up') setFocus(f.g > 0 ? { zone: 'view', g: 0 } : { zone: 'phone' });
 			else if (dir === 'down' && f.g === 0) setFocus({ zone: 'view', g: 1 });
 			else if (dir === 'down' && yearButtons.length) setFocus({ zone: 'year', g: 0 });
 			else if (dir === 'right') enterVideos();
@@ -754,6 +765,7 @@
 		var f = focus;
 		if (!f) return;
 		if (f.zone === 'search') openSearch();
+		else if (f.zone === 'phone') openPhone();
 		else if (f.zone === 'view') setView(VIEWS[f.g][0]);
 		else if (f.zone === 'card') openVideo(groups[f.g].videos[f.i]);
 		else if (f.zone === 'memory') openVideo(memories[memoryIndex].video);
@@ -863,6 +875,7 @@
 		var p = player;
 		var was = p.state;
 		p.state = state;
+		if (was !== state) tellPhone();
 		if (state === 1) {
 			p.started = true;
 			if (was !== 1) revealTime();
@@ -888,9 +901,11 @@
 		if (time === null) return;
 		// It is moving: from here on a pause is the viewer's.
 		if (time > 0.5) clearInterval(p.starter);
-		if (Math.abs(time - position()) > JUMP_S) p.showTimeUntil = Date.now() + SHOW_TIME_MS;
+		var jumped = Math.abs(time - position()) > JUMP_S;
+		if (jumped) p.showTimeUntil = Date.now() + SHOW_TIME_MS;
 		p.time = time;
 		p.at = Date.now();
+		if (jumped) tellPhone();
 		drawPlayer();
 	}
 
@@ -1034,6 +1049,7 @@
 		homeEl.hidden = true;
 		videoEl.hidden = false;
 		drawPlayer();
+		tellPhone();
 	}
 
 	function closeVideo() {
@@ -1050,6 +1066,7 @@
 		// The grid was hidden, so put the highlighted card back on screen.
 		if (focus) setFocus(focus);
 		loadImagesNear();
+		tellPhone();
 	}
 
 	function togglePlay() {
@@ -1067,7 +1084,210 @@
 		p.time = to;
 		p.at = Date.now();
 		revealTime();
+		tellPhone();
 	}
+
+	// ---------- Phones (src/lib/tv-remote.svelte.ts and TvPhone.svelte) ----------
+
+	// A phone linked with a code can play videos here. The TV keeps one question
+	// open with the server, which answers when a phone wants something. A TV that
+	// was never linked asks nothing.
+	var TV_API = 'https://hirtfamily.net/play-on-tv.php';
+	var CODE_LASTS_MS = 9 * 60 * 1000;
+	var RETRY_MS = 5000;
+	var MAX_RETRY_MS = 60000;
+	var phoneEl = document.getElementById('phone');
+	var phoneTimer = null;
+	var upNext = []; // videos
+	var question = null; // the open request, or the wait before the next one
+	var obeyed = [];
+
+	function tvKey(create) {
+		try {
+			var key = localStorage.getItem('tvKey');
+			if (!key && create) {
+				key = '';
+				var bytes = window.crypto.getRandomValues(new Uint8Array(16));
+				for (var i = 0; i < bytes.length; i++) key += (bytes[i] < 16 ? '0' : '') + bytes[i].toString(16);
+				localStorage.setItem('tvKey', key);
+			}
+			return key;
+		} catch (e) {
+			return null;
+		}
+	}
+
+	function post(request, done, fail) {
+		var xhr = new XMLHttpRequest();
+		request.tv = tvKey();
+		xhr.open('POST', TV_API);
+		xhr.setRequestHeader('Content-Type', 'application/json');
+		xhr.onload = function () {
+			var answer = null;
+			try {
+				answer = JSON.parse(xhr.responseText);
+			} catch (e) {
+				// Handled as a failure.
+			}
+			if (xhr.status === 200 && answer) done(answer);
+			else fail();
+		};
+		xhr.onerror = fail;
+		xhr.send(JSON.stringify(request));
+		return xhr;
+	}
+
+	function listen(got, retry) {
+		if (document.hidden || !tvKey()) {
+			question = null;
+			return;
+		}
+		var mine = { xhr: null, timer: null };
+		question = mine;
+		mine.xhr = post(
+			{ action: 'tv-wait', got: got },
+			function (answer) {
+				if (question !== mine) return;
+				answer.commands.forEach(function (command) {
+					if (obeyed.indexOf(command.id) >= 0) return;
+					obeyed = obeyed.slice(-50).concat(command.id);
+					obey(command);
+				});
+				listen(
+					answer.commands.map(function (c) {
+						return c.id;
+					}),
+					RETRY_MS
+				);
+			},
+			function () {
+				if (question !== mine) return;
+				mine.timer = setTimeout(function () {
+					listen([], Math.min(retry * 2, MAX_RETRY_MS));
+				}, retry);
+			}
+		);
+	}
+
+	function startListening() {
+		if (question) return;
+		listen([], RETRY_MS);
+		tellPhone();
+	}
+
+	function stopListening() {
+		var old = question;
+		question = null;
+		if (!old) return;
+		clearTimeout(old.timer);
+		old.xhr.abort();
+	}
+
+	function findVideo(id) {
+		return allVideos.filter(function (v) {
+			return v.id === id;
+		})[0];
+	}
+
+	function show(video) {
+		if (!video) return;
+		closePhone();
+		if (player && player.video === video) {
+			seek(-1e9);
+			sendCommand('playVideo');
+		} else openVideo(video);
+	}
+
+	function obey(command) {
+		if (command.do === 'linked') phoneLinked();
+		else if (command.do === 'play') show(findVideo(command.videoId));
+		else if (command.do === 'queue') {
+			var video = findVideo(command.videoId);
+			if (video && player && player.state !== 0) upNext.push(video);
+			else show(video);
+			tellPhone();
+		} else if (command.do === 'next') show(upNext.shift());
+		else if (command.do === 'pause') sendCommand('pauseVideo');
+		else if (command.do === 'resume') sendCommand('playVideo');
+		else if (command.do === 'skip') seek(command.by || 0);
+	}
+
+	// Tell what is on whenever that changes, a moment later so that several
+	// changes at once are told as one.
+	var tellTimer = null;
+	function tellPhone() {
+		if (player && player.state === 0 && upNext.length) {
+			var next = upNext.shift();
+			setTimeout(function () {
+				show(next);
+			}, 0);
+			return;
+		}
+		if (!question) return;
+		clearTimeout(tellTimer);
+		tellTimer = setTimeout(function () {
+			var names = { 0: 'ended', 1: 'playing', 2: 'paused' };
+			var state = player && {
+				videoId: player.video.id,
+				title: player.video.title,
+				is: names[player.state] || 'loading',
+				time: position(),
+				duration: player.duration,
+				queued: upNext.length
+			};
+			post({ action: 'tv-state', state: state }, function () {}, function () {});
+		}, 100);
+	}
+
+	function openPhone() {
+		phoneEl.innerHTML = '';
+		var box = el('div', 'phone-box');
+		box.appendChild(el('h2', '', 'Play from your phone'));
+		box.appendChild(el('p', '', 'On your phone, open a video in the gallery, tap the TV button and type this code:'));
+		var codeEl = el('p', 'phone-code', '\u00b7\u00b7\u00b7 \u00b7\u00b7\u00b7');
+		box.appendChild(codeEl);
+		box.appendChild(el('p', 'phone-note', 'Once for each phone. Press Back to close.'));
+		phoneEl.appendChild(box);
+		phoneEl.hidden = false;
+		var getCode = function () {
+			if (!tvKey(true)) {
+				codeEl.textContent = 'This TV can\u2019t remember a phone.';
+				return;
+			}
+			post(
+				{ action: 'tv-code' },
+				function (answer) {
+					if (phoneEl.hidden) return;
+					codeEl.className = 'phone-code';
+					codeEl.textContent = answer.code.slice(0, 3) + ' ' + answer.code.slice(3);
+					startListening();
+				},
+				function () {
+					codeEl.className = '';
+					codeEl.textContent = 'Could not get a code. Try again later.';
+				}
+			);
+		};
+		getCode();
+		clearInterval(phoneTimer);
+		phoneTimer = setInterval(getCode, CODE_LASTS_MS);
+	}
+
+	function phoneLinked() {
+		if (phoneEl.hidden) return;
+		clearInterval(phoneTimer);
+		phoneEl.querySelector('.phone-box').innerHTML = '<h2>Your phone is linked</h2><p class="phone-note">Press Back to close.</p>';
+	}
+
+	function closePhone() {
+		clearInterval(phoneTimer);
+		phoneEl.hidden = true;
+	}
+
+	document.addEventListener('visibilitychange', function () {
+		if (document.hidden) stopListening();
+		else if (tvKey()) startListening();
+	});
 
 	// ---------- Remote ----------
 
@@ -1106,6 +1326,11 @@
 				e.preventDefault();
 				return;
 			}
+			if (!phoneEl.hidden) {
+				closePhone();
+				e.preventDefault();
+				return;
+			}
 			if (player) {
 				if (code === KEY.LEFT || code === KEY.REWIND) seek(-SEEK_S);
 				else if (code === KEY.RIGHT || code === KEY.FAST_FORWARD) seek(SEEK_S);
@@ -1113,9 +1338,10 @@
 				else if (code === KEY.PLAY) sendCommand('playVideo');
 				else if (code === KEY.PAUSE) sendCommand('pauseVideo');
 				else if (code === KEY.UP || code === KEY.DOWN) revealTime();
-				else if (code === KEY.BACK || code === KEY.ESCAPE || code === KEY.BACKSPACE || code === KEY.STOP)
+				else if (code === KEY.BACK || code === KEY.ESCAPE || code === KEY.BACKSPACE || code === KEY.STOP) {
+					upNext = [];
 					closeVideo();
-				else handled = false;
+				} else handled = false;
 			} else {
 				if (code === KEY.LEFT) moveHome('left');
 				else if (code === KEY.RIGHT) moveHome('right');
@@ -1200,6 +1426,7 @@
 			allVideos = videos;
 			renderHome();
 			loadImagesNear();
+			if (tvKey()) startListening();
 		},
 		function (why) {
 			showError('Could not load the videos (' + why + ').');

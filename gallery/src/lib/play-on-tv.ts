@@ -1,5 +1,5 @@
-// Playing a video in the YouTube app on a TV (server/play-on-tv.php does the
-// talking to YouTube). Each TV is linked once with the code it shows; this browser
+// Playing a video on a TV, in its YouTube app or in the gallery's own TV app
+// (server/play-on-tv.php passes it on). Each TV is linked once with the code it shows; this browser
 // remembers them, for every site of the gallery, and nothing else does.
 import { TV_API } from '$lib/config';
 
@@ -37,7 +37,7 @@ export function rememberTvs(tvs: LinkedTv[]) {
 	}
 }
 
-async function call<T>(request: Record<string, string>): Promise<T> {
+async function call<T>(request: Record<string, string | number>): Promise<T> {
 	let res: Response, answer;
 	try {
 		res = await fetch(TV_API, {
@@ -54,9 +54,34 @@ async function call<T>(request: Record<string, string>): Promise<T> {
 	return answer;
 }
 
-/** Link a TV with the code from its YouTube app: Settings → Link with TV code. */
+/** Link a TV with the code from the gallery's app on it (Phone) or its YouTube app (Settings → Link with TV code). */
 export const pairTv = (code: string) => call<LinkedTv>({ action: 'pair', code });
 
 /** Play a video on a linked TV → the TV's name. */
 export const playOnTv = (screenId: string, videoId: string) =>
 	call<{ name: string }>({ action: 'play', screenId, videoId });
+
+/** Whether it is a TV with the gallery's own app. Only those can be controlled from here. */
+export const hasOwnApp = (tv: LinkedTv) => tv.screenId.startsWith('hirt-');
+
+/** What such a TV is playing, as it last said, `age` seconds ago. */
+export type TvStatus = {
+	on: boolean;
+	age: number;
+	state: {
+		videoId: string;
+		title: string;
+		is: 'loading' | 'playing' | 'paused' | 'ended';
+		time: number;
+		duration: number;
+		queued: number;
+	} | null;
+};
+export const tvStatus = (screenId: string) => call<TvStatus>({ action: 'tv-status', screenId });
+
+export type TvCommand =
+	| { do: 'pause' | 'resume' | 'next' }
+	| { do: 'skip'; by: number }
+	| { do: 'queue'; videoId: string };
+export const controlTv = (screenId: string, command: TvCommand) =>
+	call<object>({ action: 'tv-control', screenId, ...command });

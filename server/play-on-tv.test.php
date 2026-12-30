@@ -61,9 +61,11 @@ function kind(callable $task): ?string
 	}
 	return null;
 }
+$dir = sys_get_temp_dir() . '/tv-test-' . getmypid();
+$relay = new Relay($dir, wait: 0.4, answerWithin: 0.5);
 $play = fn(FakeYouTube $yt, mixed $video = 'abcdefghijk', mixed $screen = 's1') =>
-	answer(['action' => 'play', 'screenId' => $screen, 'videoId' => $video], PAGES, $yt);
-$pair = fn(mixed $code) => answer(['action' => 'pair', 'code' => $code], PAGES, new FakeYouTube());
+	answer(['action' => 'play', 'screenId' => $screen, 'videoId' => $video], PAGES, $yt, $relay);
+$pair = fn(mixed $code) => answer(['action' => 'pair', 'code' => $code], PAGES, new FakeYouTube(), $relay);
 
 same('a code is accepted with spaces', ['screenId' => 's1', 'name' => 'Living room'], $pair('123 456 789 012'));
 same('an unknown code', 'bad-code', kind(fn() => $pair('999999999999')));
@@ -88,7 +90,60 @@ same('the TV is no longer linked', 'unlinked', kind(fn() => $play(new FakeYouTub
 same('no TV given', 'unlinked', kind(fn() => $play(new FakeYouTube(), 'abcdefghijk', null)));
 same('YouTube ends the session', 'youtube', kind(fn() => $play(new FakeYouTube(replies: [410]))));
 same('autoplay staying on is no error', ['name' => 'Living room'], $play(new FakeYouTube(replies: [200, 500])));
-same('an unknown request', 'bad-request', kind(fn() => answer([], PAGES, new FakeYouTube())));
+same('an unknown request', 'bad-request', kind(fn() => answer([], PAGES, new FakeYouTube(), $relay)));
+
+// ---------- TVs with the gallery's own app ----------
+$ask = fn(array $request) => answer($request, PAGES, new FakeYouTube(), $relay);
+$tv = str_repeat('ab', 16);
+$screen = OWN_APP . $tv;
+/** Runs $task while the TV, in a process of its own, takes what comes. */
+$withTv = function (callable $task) use ($dir, $tv): array {
+	$code = 'require $argv[1]; $r = new Relay($argv[2], wait: 0.4); $got = []; $all = []; $end = microtime(true) + 1.5;'
+		. 'echo "ready\n"; while (microtime(true) < $end) { $c = $r->wait($argv[3], $got)["commands"]; $got = array_column($c, "id");'
+		. 'foreach ($c as $one) { unset($one["id"]); $all[] = $one; } } echo json_encode($all);';
+	$process = proc_open([PHP_BINARY, '-r', $code, '--', __DIR__ . '/play-on-tv.php', $dir, $tv], [1 => ['pipe', 'w']], $pipes);
+	fgets($pipes[1]);
+	usleep(100_000);
+	$result = $task();
+	$commands = json_decode(stream_get_contents($pipes[1]), true);
+	proc_close($process);
+	return [$result, $commands];
+};
+
+$code = $ask(['action' => 'tv-code', 'tv' => $tv])['code'];
+same('a TV gets a code of six digits', 1, preg_match('/^\d{6}$/', $code));
+same('the code links the TV', ['screenId' => $screen, 'name' => 'TV'], $pair(substr($code, 0, 3) . ' ' . substr($code, 3)));
+same('the TV hears that it is linked', ['linked'], array_column($relay->wait($tv, [])['commands'], 'do'));
+$new = $ask(['action' => 'tv-code', 'tv' => $tv])['code'];
+same('a new code replaces the old one', 'bad-code', $new === $code ? 'bad-code' : kind(fn() => $pair($code)));
+same('a TV without a proper key', 'unlinked', kind(fn() => $ask(['action' => 'tv-code', 'tv' => '../../x'])));
+same('a control without a proper key', 'unlinked', kind(fn() => $ask(['action' => 'tv-status', 'screenId' => OWN_APP . '../x'])));
+
+[$result, $commands] = $withTv(fn() => $play(new FakeYouTube(), 'abcdefghijk', $screen));
+same('playing answers once the TV has it', ['name' => 'TV'], $result);
+same('the TV gets each command once', [['do' => 'linked'], ['do' => 'play', 'videoId' => 'abcdefghijk']], $commands);
+[, $commands] = $withTv(function () use ($ask, $screen) {
+	$ask(['action' => 'tv-control', 'screenId' => $screen, 'do' => 'skip', 'by' => -10]);
+	$ask(['action' => 'tv-control', 'screenId' => $screen, 'do' => 'queue', 'videoId' => 'abcdefghijk']);
+});
+same('skipping and queueing', [['do' => 'skip', 'by' => -10], ['do' => 'queue', 'videoId' => 'abcdefghijk']], $commands);
+same('only videos with a share page', 'bad-video', kind(fn() => $play(new FakeYouTube(), 'zzzzzzzzzzz', $screen)));
+same('nor queued', 'bad-video', kind(fn() => $ask(['action' => 'tv-control', 'screenId' => $screen, 'do' => 'queue', 'videoId' => 'zzzzzzzzzzz'])));
+same('only known commands', 'bad-request', kind(fn() => $ask(['action' => 'tv-control', 'screenId' => $screen, 'do' => 'linked'])));
+same('a TV that stopped asking', 'tv-off', kind(fn() => $play(new FakeYouTube(), 'abcdefghijk', $screen)));
+same('what it missed is not played later', [], $relay->wait($tv, [])['commands']);
+same('a TV that was never there', 'tv-off', kind(fn() => $play(new FakeYouTube(), 'abcdefghijk', OWN_APP . str_repeat('cd', 16))));
+
+$ask(['action' => 'tv-state', 'tv' => $tv, 'state' => ['videoId' => 'abcdefghijk', 'title' => 'Beach', 'is' => 'playing', 'time' => 12.34, 'duration' => 60, 'queued' => 2, 'more' => 'x']]);
+$status = $ask(['action' => 'tv-status', 'screenId' => $screen]);
+same('a phone sees what is playing', [true, ['videoId' => 'abcdefghijk', 'title' => 'Beach', 'is' => 'playing', 'time' => 12.3, 'duration' => 60, 'queued' => 2]], json_decode(json_encode([$status['on'], $status['state']]), true));
+$ask(['action' => 'tv-state', 'tv' => $tv, 'state' => null]);
+same('or that nothing is', null, $ask(['action' => 'tv-status', 'screenId' => $screen])['state']);
+
+for ($i = 0; $i < 30; $i++) kind(fn() => $pair('000000'));
+same('guessing codes is stopped', 'bad-code', kind(fn() => $pair($new)));
+array_map(unlink(...), glob("$dir/*"));
+rmdir($dir);
 
 echo $failed ? "$failed failed\n" : "all passed\n";
 exit($failed ? 1 : 0);

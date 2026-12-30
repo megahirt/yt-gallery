@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { Video } from '$lib/types';
 	import { formatFilmedDate, formatUploadDate } from '$lib/dates';
+	import { reportState, type TvPlayer, type TvState } from '$lib/tv-remote.svelte';
 	import { hideCaptions, sendYouTubeCommand, watchYouTubeState } from '$lib/youtube-state';
 
 	const EXPAND_AFTER_MS = 3000;
@@ -69,6 +71,34 @@
 		sendYouTubeCommand(frame, playerState === 1 || playerState === 3 ? 'pauseVideo' : 'playVideo');
 	}
 
+	// For a phone that is linked to this TV.
+	const controls: TvPlayer = {
+		play: () => frame && sendYouTubeCommand(frame, 'playVideo'),
+		pause: () => frame && sendYouTubeCommand(frame, 'pauseVideo'),
+		skip: (seconds) => seekTo(position + seconds),
+		restart: () => {
+			seekTo(0);
+			controls.play();
+		}
+	};
+	function seekTo(time: number) {
+		if (!frame) return;
+		now = Date.now();
+		const to = Math.max(0, duration ? Math.min(time, duration - 1) : time);
+		sendYouTubeCommand(frame, 'seekTo', [to, true]);
+		reported = { time: to, at: now };
+		revealTime();
+		tellPhone();
+	}
+	const STATES: Record<number, TvState['is']> = { 0: 'ended', 1: 'playing', 2: 'paused' };
+	function tellPhone() {
+		now = Date.now();
+		reportState(
+			{ videoId: video.id, title: video.title, is: STATES[playerState] ?? 'loading', time: position, duration },
+			controls
+		);
+	}
+
 	// Tick while playing so the progress moves between the player's reports.
 	$effect(() => {
 		if (playerState !== 1) return;
@@ -84,6 +114,7 @@
 		started = false;
 		reported = { time: 0, at: 0 };
 		reportedDuration = 0;
+		untrack(tellPhone);
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const stop = () => {
 			clearTimeout(timer);
@@ -99,6 +130,7 @@
 			(state) => {
 				const was = playerState;
 				playerState = state;
+				if (was !== state) tellPhone();
 				if (state === 1) {
 					started = true;
 					if (was !== 1) revealTime();
@@ -119,8 +151,10 @@
 				if (time === null) return;
 				// It is moving: from here on a pause is the viewer's.
 				if (time > 0.5) clearInterval(starter);
-				if (Math.abs(time - position) > JUMP_S) revealTime();
+				const jumped = Math.abs(time - position) > JUMP_S;
+				if (jumped) revealTime();
 				reported = { time, at: Date.now() };
+				if (jumped) tellPhone();
 			}
 		);
 		return () => {
@@ -128,6 +162,7 @@
 			clearInterval(starter);
 			stop();
 			expanded = false;
+			reportState(null);
 		};
 	});
 </script>

@@ -171,7 +171,7 @@ test.describe('Samsung TV page', () => {
 	});
 
 	test('by collection: search', async ({ page }) => {
-		await press(page, 'Left', 'Up', 'Up', 'Up', 'OK');
+		await press(page, 'Left', 'Up', 'Up', 'Up', 'Up', 'OK');
 		await page.keyboard.type('the show');
 		await page.keyboard.press('Enter');
 		await expect(page.locator('.row-title')).toHaveText(['The Show6 videos']);

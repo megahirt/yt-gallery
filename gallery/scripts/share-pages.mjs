@@ -140,7 +140,8 @@ const PLAYER_SCRIPT = `
 `;
 
 // The same window and the same remembered TVs as src/lib/components/PlayOnTv.svelte
-// and src/lib/play-on-tv.ts, without the app: repeat changes in both.
+// and src/lib/play-on-tv.ts, without the app: repeat changes in both. Here a TV
+// with the gallery's own app only plays; its controls are in the gallery.
 const TV_BUTTON = `
 	<button type="button" class="tv-open">
 		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="19" height="13" rx="2" /><path d="M8 21h8" /><path d="M10.5 8v5l4-2.5z" fill="currentColor" /></svg>
