@@ -190,6 +190,10 @@ export async function control(command: TvCommand): Promise<boolean> {
 		link.status = { ...link.status, time, is: command.do === 'pause' ? 'paused' : 'playing' };
 		link.statusAt = link.now = Date.now();
 	}
+	if (link.status && command.do === 'seek') {
+		link.status = { ...link.status, time: command.to };
+		link.statusAt = link.now = Date.now();
+	}
 	asking++; // An answer from before this would show the old state.
 	let done = true;
 	try {

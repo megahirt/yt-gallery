@@ -125,8 +125,9 @@ same('the TV gets each command once', [['do' => 'linked'], ['do' => 'play', 'vid
 [, $commands] = $withTv(function () use ($ask, $screen) {
 	$ask(['action' => 'tv-control', 'screenId' => $screen, 'do' => 'skip', 'by' => -10]);
 	$ask(['action' => 'tv-control', 'screenId' => $screen, 'do' => 'queue', 'videoId' => 'abcdefghijk']);
+	$ask(['action' => 'tv-control', 'screenId' => $screen, 'do' => 'seek', 'to' => 95.4]);
 });
-same('skipping and queueing', [['do' => 'skip', 'by' => -10], ['do' => 'queue', 'videoId' => 'abcdefghijk']], $commands);
+same('skipping, queueing and seeking', [['do' => 'skip', 'by' => -10], ['do' => 'queue', 'videoId' => 'abcdefghijk'], ['do' => 'seek', 'to' => 95]], $commands);
 same('only videos with a share page', 'bad-video', kind(fn() => $play(new FakeYouTube(), 'zzzzzzzzzzz', $screen)));
 same('nor queued', 'bad-video', kind(fn() => $ask(['action' => 'tv-control', 'screenId' => $screen, 'do' => 'queue', 'videoId' => 'zzzzzzzzzzz'])));
 same('only known commands', 'bad-request', kind(fn() => $ask(['action' => 'tv-control', 'screenId' => $screen, 'do' => 'linked'])));
@@ -137,6 +138,9 @@ same('a TV that was never there', 'tv-off', kind(fn() => $play(new FakeYouTube()
 $ask(['action' => 'tv-state', 'tv' => $tv, 'state' => ['videoId' => 'abcdefghijk', 'title' => 'Beach', 'is' => 'playing', 'time' => 12.34, 'duration' => 60, 'queued' => 2, 'more' => 'x']]);
 $status = $ask(['action' => 'tv-status', 'screenId' => $screen]);
 same('a phone sees what is playing', [true, ['videoId' => 'abcdefghijk', 'title' => 'Beach', 'is' => 'playing', 'time' => 12.3, 'duration' => 60, 'queued' => 2]], json_decode(json_encode([$status['on'], $status['state']]), true));
+$ask(['action' => 'tv-state', 'tv' => $tv, 'state' => ['videoId' => 'abcdefghijk', 'title' => str_repeat('é', 300)]]);
+same('a long title is cut between letters', str_repeat('é', 200), $ask(['action' => 'tv-status', 'screenId' => $screen])['state']['title']);
+same('the host has no mbstring', 0, preg_match('/\bmb_\w+\(/', file_get_contents(__DIR__ . '/play-on-tv.php')));
 $ask(['action' => 'tv-state', 'tv' => $tv, 'state' => null]);
 same('or that nothing is', null, $ask(['action' => 'tv-status', 'screenId' => $screen])['state']);
 

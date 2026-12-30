@@ -100,6 +100,7 @@ export const connectTv = (screenId: string, connect: boolean) =>
 export type TvCommand =
 	| { do: 'pause' | 'resume' | 'next' }
 	| { do: 'skip'; by: number }
+	| { do: 'seek'; to: number }
 	| { do: 'queue'; videoId: string };
 export const controlTv = (screenId: string, command: TvCommand) =>
 	call<object>({ action: 'tv-control', screenId, ...command });

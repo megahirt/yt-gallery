@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Video } from '$lib/types';
+	import TvScrub from './TvScrub.svelte';
 	import { connection, control, playThere } from '$lib/tv-connection.svelte';
 
 	// On a video's page while connected to a TV: the picture plays it there, and
@@ -8,6 +9,7 @@
 
 	const here = $derived(connection.video?.id === video.id);
 	let note = $state('');
+	let dragged = $state<number | null>(null);
 	$effect(() => {
 		video.id;
 		note = '';
@@ -40,12 +42,15 @@
 	</div>
 </div>
 {#if here && !connection.starting}
+	<div class="scrub">
+		<span>{clock(dragged ?? connection.time)}</span>
+		<TvScrub ondrag={(time) => (dragged = time)} />
+		<span>{connection.duration ? clock(connection.duration) : ''}</span>
+	</div>
 	<div class="controls">
-		<span>{clock(connection.time)}</span>
 		<button onclick={() => control({ do: 'skip', by: -10 })} aria-label="Back 10 seconds">−10 s</button>
 		<button class="main" onclick={() => control({ do: connection.paused ? 'resume' : 'pause' })}>{connection.paused ? 'Play' : 'Pause'}</button>
 		<button onclick={() => control({ do: 'skip', by: 10 })} aria-label="Forward 10 seconds">+10 s</button>
-		<span>{connection.duration ? clock(connection.duration) : ''}</span>
 	</div>
 	{#if connection.queued}
 		<p class="queue">
@@ -102,8 +107,16 @@
 		padding: 12px;
 		background: var(--color-surface);
 	}
+	.controls,
 	.queue { padding-top: 0; }
-	.controls span {
+	.scrub {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 10px 12px;
+		background: var(--color-surface);
+	}
+	.scrub span {
 		min-width: 3.2em;
 		font-size: var(--text-small);
 		color: var(--color-text-soft);

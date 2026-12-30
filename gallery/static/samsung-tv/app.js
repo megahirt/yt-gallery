@@ -1227,6 +1227,7 @@
 		else if (command.do === 'pause') sendCommand('pauseVideo');
 		else if (command.do === 'resume') sendCommand('playVideo');
 		else if (command.do === 'skip') seek(command.by || 0);
+		else if (command.do === 'seek' && player) seek(command.to - position());
 	}
 
 	// Tell what is on whenever that changes, a moment later so that several

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { base } from '$app/paths';
+	import TvScrub from './TvScrub.svelte';
 	import { connection, control, disconnect } from '$lib/tv-connection.svelte';
 
 	// The thin bar at the bottom of every page while connected to a TV.
@@ -16,7 +17,7 @@
 {#if tv}
 	<aside class="tv-bar" aria-label="Connected to {tv.name}">
 		{#if connection.duration}
-			<div class="done" style:width="{(connection.time / connection.duration) * 100}%"></div>
+			<div class="scrub"><TvScrub /></div>
 		{/if}
 		<button class="tv-icon" onclick={disconnect} title="Disconnect from {tv.name}" aria-label="Disconnect from {tv.name}">
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -58,12 +59,11 @@
 		background: var(--color-text);
 		color: var(--color-bg);
 	}
-	.done {
+	/* on the bar's upper edge */
+	.scrub {
 		position: absolute;
-		top: 0;
-		left: 0;
-		height: 2px;
-		background: var(--color-accent);
+		inset: -14px 0 auto;
+		--scrub-rest: #6b645e;
 	}
 	button {
 		flex-shrink: 0;

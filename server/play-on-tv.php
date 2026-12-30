@@ -36,8 +36,8 @@ const LOUNGE = 'https://www.youtube.com/api/lounge';
 const DEVICE_NAME = 'Hirt Videos';
 /** Starts the screenId of a TV with the gallery's own app; its key follows. */
 const OWN_APP = 'hirt-';
-/** What a phone can ask for besides playing. "queue" has a videoId, "skip" has seconds in "by". */
-const CONTROLS = ['pause', 'resume', 'skip', 'next', 'queue'];
+/** What a phone can ask for besides playing. "queue" has a videoId, "skip" has seconds in "by", "seek" in "to". */
+const CONTROLS = ['pause', 'resume', 'skip', 'seek', 'next', 'queue'];
 
 /** An error whose message can be shown to the visitor. */
 class TvError extends Exception
@@ -357,7 +357,7 @@ class Relay
 			$number = fn(string $k) => is_numeric($state[$k] ?? null) ? max(0, round((float) $state[$k], 1)) : 0;
 			$clean = [
 				'videoId' => $state['videoId'],
-				'title' => is_string($state['title'] ?? null) ? mb_substr($state['title'], 0, 200) : '',
+				'title' => is_string($state['title'] ?? null) && preg_match('/^.{0,200}/us', $state['title'], $start) ? $start[0] : '',
 				'is' => in_array($state['is'] ?? '', ['playing', 'paused', 'ended'], true) ? $state['is'] : 'loading',
 				'time' => $number('time'),
 				'duration' => $number('duration'),
@@ -432,6 +432,7 @@ function control(string $screenId, string $do, array $request, string $sharePage
 		check_video($command['videoId'], $sharePages, $fetch);
 	}
 	if ($do === 'skip') $command['by'] = max(-600, min(600, (int) (is_numeric($request['by'] ?? null) ? $request['by'] : 0)));
+	if ($do === 'seek') $command['to'] = max(0, min(86400, (int) (is_numeric($request['to'] ?? null) ? $request['to'] : 0)));
 	$relay->send($key, $command);
 	return [];
 }

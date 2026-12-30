@@ -76,6 +76,7 @@
 		play: () => frame && sendYouTubeCommand(frame, 'playVideo'),
 		pause: () => frame && sendYouTubeCommand(frame, 'pauseVideo'),
 		skip: (seconds) => seekTo(position + seconds),
+		seek: (time) => seekTo(time),
 		restart: () => {
 			seekTo(0);
 			controls.play();

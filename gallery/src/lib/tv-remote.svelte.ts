@@ -10,6 +10,7 @@ export type TvPlayer = {
 	play: () => void;
 	pause: () => void;
 	skip: (seconds: number) => void;
+	seek: (time: number) => void;
 	restart: () => void;
 };
 export type TvState = {
@@ -19,7 +20,7 @@ export type TvState = {
 	time: number;
 	duration: number;
 };
-type Command = { id: string; do: string; videoId?: string; by?: number };
+type Command = { id: string; do: string; videoId?: string; by?: number; to?: number };
 
 const KEY = 'tvKey';
 const CODE_LASTS_MS = 9 * 60_000;
@@ -123,6 +124,7 @@ function obey(command: Command) {
 	else if (command.do === 'pause') player?.pause();
 	else if (command.do === 'resume') player?.play();
 	else if (command.do === 'skip') player?.skip(command.by ?? 0);
+	else if (command.do === 'seek') player?.seek(command.to ?? 0);
 }
 
 function show(id: string) {

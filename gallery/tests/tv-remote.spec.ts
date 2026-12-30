@@ -104,6 +104,9 @@ for (const [name, tv] of Object.entries(TVS)) test.describe(name, () => {
 		await expect.poll(() => api.state().is).toBe('paused');
 		api.send({ do: 'skip', by: -10 });
 		await expect.poll(async () => (await received(page)).filter((c: string) => /^seekTo 4\d/.test(c)).length).toBe(1);
+		api.send({ do: 'seek', to: 150 });
+		await expect.poll(() => received(page)).toContain('seekTo 150');
+		await expect.poll(() => api.state().time).toBe(150);
 	});
 
 	test('plays the queue one after the other', async ({ page }) => {
@@ -208,7 +211,17 @@ test.describe('on the phone', () => {
 		await bar(page).getByRole('button', { name: 'Pause on TV' }).click();
 		await expect(bar(page).getByText('Paused on Upstairs')).toBeVisible();
 		await page.getByRole('button', { name: 'Forward 10 seconds' }).click();
-		await expect.poll(() => did(sent)).toEqual(['pair', `play ${FIRST.id}`, 'pause', 'skip']);
+		const place = page.getByRole('main').or(page.locator('.player-wrap')).getByLabel('Place in the video').first();
+		const box = (await place.boundingBox())!;
+		await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2, { steps: 5 });
+		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		await page.mouse.up();
+		// Only where it was let go is sent.
+		await expect.poll(() => did(sent)).toEqual(['pair', `play ${FIRST.id}`, 'pause', 'skip', 'seek']);
+		expect(sent.at(-1)!.to).toBeGreaterThan(95);
+		expect(sent.at(-1)!.to).toBeLessThan(105);
 		expect(sent[1].phone).toMatch(/^[0-9a-f]{16}$/);
 	});
 
