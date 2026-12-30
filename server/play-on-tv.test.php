@@ -140,6 +140,24 @@ same('a phone sees what is playing', [true, ['videoId' => 'abcdefghijk', 'title'
 $ask(['action' => 'tv-state', 'tv' => $tv, 'state' => null]);
 same('or that nothing is', null, $ask(['action' => 'tv-status', 'screenId' => $screen])['state']);
 
+$phone = 'aabbccdd';
+$shown = fn(?bool $shows) => $relay->wait($tv, [], $shows)['connected'];
+same('no phone is connected', false, $shown(false));
+$ask(['action' => 'tv-connect', 'screenId' => $screen, 'phone' => $phone]);
+$start = microtime(true);
+same('the TV hears at once that one is', [true, true], [$shown(false), microtime(true) - $start < 0.2]);
+$start = microtime(true);
+same('and then waits', [true, true], [$shown(true), microtime(true) - $start > 0.3]);
+$ask(['action' => 'tv-disconnect', 'screenId' => $screen, 'phone' => $phone]);
+same('until it disconnects', false, $shown(true));
+$ask(['action' => 'tv-status', 'screenId' => $screen, 'phone' => $phone]);
+same('asking what is on does not connect', false, $shown(false));
+$withTv(fn() => $ask(['action' => 'play', 'screenId' => $screen, 'videoId' => 'abcdefghijk', 'phone' => $phone]));
+same('playing does', true, $shown(false));
+$file = glob("$dir/tv-*.json");
+foreach ($file as $f) file_put_contents($f, str_replace('"p' . $phone . '":1', '"p' . $phone . '":0', file_get_contents($f)));
+same('a phone that is gone for hours is not connected', false, $shown(true));
+
 for ($i = 0; $i < 30; $i++) kind(fn() => $pair('000000'));
 same('guessing codes is stopped', 'bad-code', kind(fn() => $pair($new)));
 array_map(unlink(...), glob("$dir/*"));

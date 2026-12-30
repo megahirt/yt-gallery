@@ -75,6 +75,9 @@
 				}))
 	);
 
+	/** Above the first videos. */
+	const top = $derived(query.trim() ? '.tv-clear' : '.tv-memory-main');
+
 	let hasVoice = $state(false);
 	let linking = $state(false);
 
@@ -150,6 +153,24 @@
 	});
 </script>
 
+{#snippet results(text: string)}
+	<div class="tv-results">
+		<h1>{text} “{query}”</h1>
+		<button
+			class="tv-clear"
+			type="button"
+			data-tv-left={items.length ? 'button.tv-year' : undefined}
+			data-tv-down={items[0]?.first}
+			onclick={() => goto(`${base}/`, { replaceState: true })}
+		>
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">
+				<path d="M6 6l12 12M18 6L6 18" />
+			</svg>
+			Clear search
+		</button>
+	</div>
+{/snippet}
+
 <div class="tv-home">
 	<header class="tv-top">
 		<span class="tv-site">{SITE_NAME}</span>
@@ -163,7 +184,7 @@
 			<p class="tv-message">No videos found.</p>
 		{:else if query.trim() && shown.length === 0}
 			<div class="tv-message">
-				<h1 class="tv-results">No videos found for “{query}”</h1>
+				{@render results('No videos found for')}
 			</div>
 		{:else}
 			<TvYearStrip
@@ -178,7 +199,7 @@
 			/>
 			<div class="tv-scroll" bind:this={scroller} onscroll={updateCurrent} {onfocusin}>
 				{#if query.trim()}
-					<h1 class="tv-results">Results for “{query}”</h1>
+					{@render results('Results for')}
 				{:else}
 					<TvMemory {videos} left="button.tv-year" down={items[0]?.first} />
 				{/if}
@@ -191,7 +212,7 @@
 									{row}
 									place="{row.id}|{query}"
 									left={`button.tv-year[data-year="${kind.kind}"]`}
-									up={row.index > 0 ? rowEntry(row.index - 1) : query.trim() ? undefined : '.tv-memory-main'}
+									up={row.index > 0 ? rowEntry(row.index - 1) : top}
 									down={row.index + 1 < rowCount
 										? rowEntry(row.index + 1)
 										: looseVideos.length
@@ -213,7 +234,7 @@
 										{video}
 										{...to}
 										left={to.left ?? `button.tv-year[data-year="${LOOSE}"]`}
-										up={to.up ?? (rowCount ? rowEntry(rowCount - 1) : undefined)}
+										up={to.up ?? (rowCount ? rowEntry(rowCount - 1) : top)}
 									/>
 								{/each}
 							</div>
@@ -229,7 +250,7 @@
 									{video}
 									{...to}
 									left={to.left ?? `button.tv-year[data-year="${group.year}"]`}
-									up={to.up ?? (query.trim() ? undefined : '.tv-memory-main')}
+									up={to.up ?? (top)}
 								/>
 							{/each}
 						</div>
@@ -248,7 +269,8 @@
 	.tv-home {
 		display: flex;
 		flex-direction: column;
-		height: 100vh;
+		height: calc(100vh - var(--tv-bar));
+		margin-top: var(--tv-bar);
 		background: var(--color-bg);
 		color: var(--color-text);
 		overflow: hidden;
@@ -258,11 +280,40 @@
 		flex-shrink: 0;
 	}
 	.tv-results {
+		display: flex;
+		align-items: center;
+		gap: 20px;
 		font-family: var(--font-heading);
 		font-size: 1.5rem;
 		font-weight: 600;
 		margin: 8px 0 0 8px;
 		color: var(--color-text-soft);
+	}
+	.tv-results h1 {
+		font-size: inherit;
+	}
+	.tv-clear {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		flex-shrink: 0;
+		padding: 8px 18px;
+		font-family: var(--font-body);
+		font-size: 1rem;
+		color: var(--color-text);
+		background: var(--color-surface);
+		border: 2px solid var(--color-border);
+		border-radius: 999px;
+		outline: none;
+	}
+	.tv-clear svg {
+		width: 18px;
+		height: 18px;
+	}
+	.tv-clear:focus {
+		background: var(--color-accent);
+		border-color: var(--color-accent);
+		color: #fff;
 	}
 	.tv-site {
 		font-family: var(--font-heading);

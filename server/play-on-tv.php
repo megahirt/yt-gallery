@@ -23,9 +23,11 @@
 //   Only for the gallery's app, from the phone:
 //   POST {"action":"tv-control","screenId":"…","do":"…"}      → {} (do: see CONTROLS)
 //   POST {"action":"tv-status","screenId":"…"}                → {"on","state","age"}
+//   POST {"action":"tv-connect","screenId":"…","phone":"…"}   → {} (and tv-disconnect; "play" connects too)
 //   and from the TV, whose "tv" is its own secret key:
 //   POST {"action":"tv-code","tv":"…"}                        → {"code"}
-//   POST {"action":"tv-wait","tv":"…","got":["…"]}            → {"commands":[{"id","do",…}]}
+//   POST {"action":"tv-wait","tv":"…","got":["…"],"connected":false}
+//                                                             → {"commands":[{"id","do",…}],"connected"}
 //   POST {"action":"tv-state","tv":"…","state":{…}}           → {}
 //   Errors: {"code","message"}, with a message that can be shown.
 declare(strict_types=1);
@@ -169,6 +171,8 @@ function play_on_tv(string $screenId, string $videoId, string $sharePages, calla
 class Relay
 {
 	private const CODE_LASTS = 600;
+	/** A phone that was not heard from for so long is not connected any more. */
+	private const PHONE_LASTS = 4 * 3600;
 	/** Wrong codes in that time, from everyone together, before no code is tried any more. */
 	private const MAX_WRONG = 30;
 
@@ -288,8 +292,37 @@ class Relay
 		return ($tv['seen'] ?? 0) > microtime(true) - $this->wait - 10;
 	}
 
-	/** A TV asks for commands, and says which ones it got. Answers once there is one. */
-	public function wait(string $key, array $got): array
+	/** A phone connects to the TV, which shows that, until it disconnects. */
+	public function connect(string $key, string $phone, bool $connect = true): void
+	{
+		if (!preg_match('/^[0-9a-f]{8,32}$/D', $phone)) return;
+		$this->change(self::fileOf($key), function (array &$tv) use ($phone, $connect) {
+			unset($tv['phones']["p$phone"]);
+			if ($connect) $tv['phones'] = array_slice($tv['phones'] ?? [], -19, null, true) + ["p$phone" => time()];
+		});
+	}
+
+	/** A connected phone is still there. */
+	public function heardFrom(string $key, string $phone): void
+	{
+		$name = self::fileOf($key);
+		// Not at every question, which would write the file all the time.
+		if (time() - ($this->read($name)['phones']["p$phone"] ?? time()) < 60) return;
+		$this->change($name, function (array &$tv) use ($phone) {
+			if (isset($tv['phones']["p$phone"])) $tv['phones']["p$phone"] = time();
+		});
+	}
+
+	private static function isConnected(array $tv): bool
+	{
+		return max([0, ...array_values($tv['phones'] ?? [])]) > time() - self::PHONE_LASTS;
+	}
+
+	/**
+	 * A TV asks for commands, and says which ones it got and whether it shows
+	 * that a phone is connected. Answers once there is something new.
+	 */
+	public function wait(string $key, array $got, ?bool $shows = null): array
 	{
 		$name = self::fileOf($key);
 		$me = bin2hex(random_bytes(6));
@@ -304,14 +337,16 @@ class Relay
 		});
 		do {
 			$tv = $this->read($name);
-			if (!empty($tv['commands'])) {
-				return ['commands' => array_map(fn($c) => array_diff_key($c, ['at' => 0]), $tv['commands'])];
-			}
+			$connected = self::isConnected($tv);
+			if (!empty($tv['commands']) || ($shows !== null && $shows !== $connected)) break;
 			// The TV has asked again, so nobody is listening here any more.
 			if (($tv['asking'] ?? '') !== $me) break;
 			usleep(200_000);
 		} while (microtime(true) < $until);
-		return ['commands' => []];
+		return [
+			'commands' => array_map(fn($c) => array_diff_key($c, ['at' => 0]), $tv['commands'] ?? []),
+			'connected' => $connected,
+		];
 	}
 
 	/** A TV says what it is playing (null: nothing), for the phones to show. */
@@ -377,12 +412,13 @@ function pair(string $code, callable $fetch, Relay $relay): array
 	};
 }
 
-function play(string $screenId, string $videoId, string $sharePages, callable $fetch, Relay $relay): array
+function play(string $screenId, string $videoId, string $phone, string $sharePages, callable $fetch, Relay $relay): array
 {
 	$key = own_app($screenId);
 	if ($key === null) return play_on_tv($screenId, $videoId, $sharePages, $fetch);
 	check_video($videoId, $sharePages, $fetch);
 	$relay->send($key, ['do' => 'play', 'videoId' => $videoId]);
+	$relay->connect($key, $phone);
 	return ['name' => 'TV'];
 }
 
@@ -400,16 +436,31 @@ function control(string $screenId, string $do, array $request, string $sharePage
 	return [];
 }
 
+function connect(string $screenId, string $phone, bool $connect, Relay $relay): array
+{
+	$relay->connect(own_app($screenId) ?? '', $phone, $connect);
+	return [];
+}
+
+function status(string $screenId, string $phone, Relay $relay): array
+{
+	$key = own_app($screenId) ?? '';
+	$relay->heardFrom($key, $phone);
+	return $relay->status($key);
+}
+
 function answer(array $request, string $sharePages, callable $fetch, Relay $relay): array
 {
 	$text = fn(string $key) => is_string($request[$key] ?? null) ? substr($request[$key], 0, 200) : '';
 	return match ($text('action')) {
 		'pair' => pair($text('code'), $fetch, $relay),
-		'play' => play($text('screenId'), $text('videoId'), $sharePages, $fetch, $relay),
+		'play' => play($text('screenId'), $text('videoId'), $text('phone'), $sharePages, $fetch, $relay),
 		'tv-control' => control($text('screenId'), $text('do'), $request, $sharePages, $fetch, $relay),
-		'tv-status' => $relay->status(own_app($text('screenId')) ?? ''),
+		'tv-status' => status($text('screenId'), $text('phone'), $relay),
+		'tv-connect' => connect($text('screenId'), $text('phone'), true, $relay),
+		'tv-disconnect' => connect($text('screenId'), $text('phone'), false, $relay),
 		'tv-code' => $relay->code($text('tv')),
-		'tv-wait' => $relay->wait($text('tv'), is_array($request['got'] ?? null) ? $request['got'] : []),
+		'tv-wait' => $relay->wait($text('tv'), is_array($request['got'] ?? null) ? $request['got'] : [], is_bool($request['connected'] ?? null) ? $request['connected'] : null),
 		'tv-state' => $relay->setState($text('tv'), $request['state'] ?? null),
 		default => throw new TvError('bad-request', 'Unknown request.'),
 	};

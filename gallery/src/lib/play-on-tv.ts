@@ -57,12 +57,27 @@ async function call<T>(request: Record<string, string | number>): Promise<T> {
 /** Link a TV with the code from the gallery's app on it (Phone) or its YouTube app (Settings → Link with TV code). */
 export const pairTv = (code: string) => call<LinkedTv>({ action: 'pair', code });
 
+/** Tells this phone from others at a TV with the gallery's own app. */
+function phoneId(): string {
+	try {
+		let id = localStorage.getItem('phoneId');
+		if (!id) {
+			id = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+			localStorage.setItem('phoneId', id);
+		}
+		return id;
+	} catch {
+		return '';
+	}
+}
+
 /** Play a video on a linked TV → the TV's name. */
 export const playOnTv = (screenId: string, videoId: string) =>
-	call<{ name: string }>({ action: 'play', screenId, videoId });
+	call<{ name: string }>({ action: 'play', screenId, videoId, ...(isOwnApp(screenId) && { phone: phoneId() }) });
 
 /** Whether it is a TV with the gallery's own app. Only those can be controlled from here. */
-export const hasOwnApp = (tv: LinkedTv) => tv.screenId.startsWith('hirt-');
+export const hasOwnApp = (tv: LinkedTv) => isOwnApp(tv.screenId);
+const isOwnApp = (screenId: string) => screenId.startsWith('hirt-');
 
 /** What such a TV is playing, as it last said, `age` seconds ago. */
 export type TvStatus = {
@@ -77,7 +92,10 @@ export type TvStatus = {
 		queued: number;
 	} | null;
 };
-export const tvStatus = (screenId: string) => call<TvStatus>({ action: 'tv-status', screenId });
+export const tvStatus = (screenId: string) => call<TvStatus>({ action: 'tv-status', screenId, phone: phoneId() });
+/** The TV shows that a phone is connected. Playing connects too. */
+export const connectTv = (screenId: string, connect: boolean) =>
+	call<object>({ action: connect ? 'tv-connect' : 'tv-disconnect', screenId, phone: phoneId() });
 
 export type TvCommand =
 	| { do: 'pause' | 'resume' | 'next' }

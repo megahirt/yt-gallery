@@ -21,19 +21,24 @@ async function server(page: Page, key: string | null = KEY) {
 	const waiting: object[] = [];
 	let n = 0;
 	let answer = () => {};
+	let connected = false;
 	await page.route('**/play-on-tv.php', async (route) => {
 		if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
 		const request = route.request().postDataJSON();
 		requests.push(request);
 		if (request.action === 'tv-code') return route.fulfill({ headers, json: { code: '482913' } });
 		if (request.action !== 'tv-wait') return route.fulfill({ headers, json: {} });
-		if (!waiting.length) await new Promise<void>((resolve) => (answer = resolve));
-		await route.fulfill({ headers, json: { commands: waiting.splice(0) } }).catch(() => {});
+		if (!waiting.length && request.connected === connected) await new Promise<void>((resolve) => (answer = resolve));
+		await route.fulfill({ headers, json: { commands: waiting.splice(0), connected } }).catch(() => {});
 	});
 	return {
 		requests,
 		of: (action: string) => requests.filter((r) => r.action === action),
 		state: () => requests.filter((r) => r.action === 'tv-state').at(-1)?.state,
+		connect(is: boolean) {
+			connected = is;
+			answer();
+		},
 		send(command: object) {
 			waiting.push({ id: `c${++n}`, ...command });
 			answer();
@@ -115,6 +120,25 @@ for (const [name, tv] of Object.entries(TVS)) test.describe(name, () => {
 		await expect.poll(api.state).toMatchObject({ videoId: SECOND.id, queued: 0 });
 	});
 
+	test('shows that a phone is connected, also over the video', async ({ page }) => {
+		const api = await server(page);
+		await open(page);
+		const strip = page.getByText('Connected to a phone');
+		await expect.poll(() => api.of('tv-wait').length).toBe(1);
+		await expect(strip).toBeHidden();
+		api.connect(true);
+		await expect(strip).toBeVisible();
+		api.send({ do: 'play', videoId: FIRST.id });
+		await playing(page, FIRST.id);
+		await yt(page, 1);
+		await page.waitForTimeout(3300); // It fills the screen now.
+		const box = (await strip.boundingBox())!;
+		expect(await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).length > 0, [box.x, box.y])).toBe(true);
+		await expect(strip).toBeInViewport();
+		api.connect(false);
+		await expect(strip).toBeHidden();
+	});
+
 	test('a command that comes twice is done once', async ({ page }) => {
 		const api = await server(page);
 		await open(page);
@@ -159,8 +183,9 @@ test.describe('on the phone', () => {
 			const request = route.request().postDataJSON();
 			if (request.action === 'tv-status') return route.fulfill({ headers, json: { on: true, age: 0, ...tv } });
 			sent.push(request);
+			if (request.action === 'tv-disconnect') return route.fulfill({ headers, json: {} });
 			if (tv.on === false) return route.fulfill({ status: 400, headers, json: { code: 'tv-off', message: 'The TV is not answering.' } });
-			if (request.action === 'play') tv.state = state(FIRST);
+			if (request.action === 'play') tv.state = state(sampleVideos.find((v) => v.id === request.videoId)!);
 			if (request.do === 'pause') tv.state!.is = 'paused';
 			if (request.do === 'queue') tv.state!.queued++;
 			await route.fulfill({ headers, json: request.action === 'pair' ? { ...TV, name: 'TV' } : {} });
@@ -170,52 +195,82 @@ test.describe('on the phone', () => {
 		return { sent, dialog: page.getByRole('dialog') };
 	}
 
-	test('links with the code, plays, and becomes the remote', async ({ page }) => {
+	const bar = (page: Page) => page.getByRole('complementary', { name: 'Connected to Upstairs' });
+	const did = (sent: Record<string, any>[]) => sent.map((s) => (s.videoId ? `${s.do ?? s.action} ${s.videoId}` : (s.do ?? s.action)));
+
+	test('links with the code, plays, and stays connected', async ({ page }) => {
 		const { sent, dialog } = await open(page, { state: null }, []);
 		await dialog.getByLabel('TV code').fill('482 913');
 		await dialog.getByLabel('Name for this TV').fill('Upstairs');
 		await page.keyboard.press('Enter');
-		await expect(dialog.getByText('On Upstairs')).toBeVisible();
-		await dialog.getByRole('button', { name: 'Pause' }).click();
-		await expect(dialog.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
-		await dialog.getByRole('button', { name: 'Forward 10 seconds' }).click();
-		await expect.poll(() => sent.map((s) => s.do ?? s.action)).toEqual(['pair', 'play', 'pause', 'skip']);
-		expect(sent[1]).toEqual({ action: 'play', screenId: TV.screenId, videoId: FIRST.id });
+		await expect(dialog).toBeHidden();
+		await expect(bar(page).getByText('Playing on Upstairs')).toBeVisible();
+		await bar(page).getByRole('button', { name: 'Pause on TV' }).click();
+		await expect(bar(page).getByText('Paused on Upstairs')).toBeVisible();
+		await page.getByRole('button', { name: 'Forward 10 seconds' }).click();
+		await expect.poll(() => did(sent)).toEqual(['pair', `play ${FIRST.id}`, 'pause', 'skip']);
+		expect(sent[1].phone).toMatch(/^[0-9a-f]{16}$/);
 	});
 
-	test('does not interrupt another video, but offers to', async ({ page }) => {
-		const { sent, dialog } = await open(page, { state: state(SECOND) });
-		await expect(dialog.getByText(SECOND.title)).toBeVisible();
-		await expect(dialog.getByText('3:20')).toBeVisible();
-		expect(sent).toEqual([]);
-		await dialog.getByRole('button', { name: 'Play next' }).click();
-		await expect(dialog.getByText('It will play next.')).toBeVisible();
-		await expect(dialog.getByText('Up next: 1 video')).toBeVisible();
-		await dialog.getByRole('button', { name: 'Play now' }).click();
-		await expect(dialog.getByRole('button', { name: 'Play now' })).toBeHidden();
-		expect(sent.map((s) => s.do ?? s.action)).toEqual(['queue', 'play']);
+	test('while connected every tapped video plays on the TV', async ({ page }) => {
+		const { sent } = await open(page, { state: null });
+		await expect(bar(page)).toContainText(FIRST.title);
+		await page.getByRole('link', { name: 'Back to Gallery' }).click();
+		await expect(bar(page)).toBeVisible();
+		await page.locator('.main-content [role="button"]').filter({ hasText: SECOND.title }).first().click();
+		await expect(page).toHaveURL(new RegExp(SECOND.id));
+		await expect.poll(() => did(sent)).toEqual([`play ${FIRST.id}`, `play ${SECOND.id}`]);
+		await expect(page.locator('iframe')).toHaveCount(0);
+		await expect(page.getByRole('button', { name: `Play ${SECOND.title}` })).toHaveCount(0);
+
+		// Going back is not tapping a video, nor is a reload.
+		await page.goBack();
+		await page.goBack();
+		await expect(page).toHaveURL(new RegExp(FIRST.id));
+		await page.reload();
+		await expect(bar(page)).toBeVisible();
+		await page.waitForTimeout(500);
+		expect(sent.length).toBe(2);
 	});
 
-	test('does not start a video over that is already on', async ({ page }) => {
-		const { sent, dialog } = await open(page, { state: state(FIRST) });
-		await expect(dialog.getByRole('button', { name: 'Pause' })).toBeVisible();
-		await expect(dialog.getByRole('button', { name: 'Play now' })).toBeHidden();
-		expect(sent).toEqual([]);
+	test('the TV button disconnects, and videos play here again', async ({ page }) => {
+		const { sent } = await open(page, { state: null });
+		await expect(bar(page)).toBeVisible();
+		await page.getByRole('button', { name: 'Disconnect from TV' }).click();
+		await expect(bar(page)).toHaveCount(0);
+		await expect.poll(() => did(sent)).toEqual([`play ${FIRST.id}`, 'tv-disconnect']);
+		await page.getByRole('button', { name: `Play ${FIRST.title}` }).click();
+		await expect(page.locator(`iframe[src*="/embed/${FIRST.id}"]`)).toBeAttached();
+		await page.reload();
+		await page.waitForTimeout(500);
+		await expect(bar(page)).toHaveCount(0);
+	});
+
+	test('connecting does not interrupt another video, but offers to', async ({ page }) => {
+		const { sent } = await open(page, { state: state(SECOND) });
+		await expect(bar(page)).toContainText(SECOND.title);
+		expect(did(sent)).toEqual(['tv-connect']);
+		await page.getByRole('button', { name: 'Play next' }).click();
+		await expect(page.getByText('It will play next.')).toBeVisible();
+		await page.getByRole('button', { name: 'Play on Upstairs' }).click();
+		await expect(bar(page)).toContainText(FIRST.title);
+		expect(did(sent)).toEqual(['tv-connect', `queue ${FIRST.id}`, `play ${FIRST.id}`]);
 	});
 
 	test('says when the TV does not have the gallery open', async ({ page }) => {
 		const { dialog } = await open(page, { on: false, state: null });
 		await expect(dialog.getByText('The TV is not answering.')).toBeVisible();
 		await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible();
+		await expect(bar(page)).toHaveCount(0);
 	});
 
-	test('stops asking the TV once the window is closed', async ({ page }) => {
-		const { dialog } = await open(page, { state: state(FIRST) });
-		await expect(dialog.getByText('On Upstairs')).toBeVisible();
-		await dialog.getByRole('button', { name: 'Done' }).click();
-		let asked = 0;
-		page.on('request', (r) => r.url().includes('play-on-tv') && asked++);
-		await page.waitForTimeout(3000);
-		expect(asked).toBe(0);
+	test('a TV that went off is not connected any more after opening the page again', async ({ page }) => {
+		const tv: { on?: boolean; state: State | null } = { state: null };
+		await open(page, tv);
+		await expect(bar(page)).toBeVisible();
+		tv.on = false;
+		await expect(bar(page).getByText('Upstairs is not answering')).toBeVisible();
+		await page.reload();
+		await expect(bar(page)).toHaveCount(0);
 	});
 });

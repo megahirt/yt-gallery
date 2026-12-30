@@ -5,3 +5,10 @@
 @import '$lib/styles/tokens.css';
 @import '$lib/styles/layout.css';
 @import '$lib/styles/components.css';
+
+/* The bar while a phone is connected to a TV: at the bottom of the phone's pages
+   (TvBar.svelte), at the top of the TV's (TvConnected.svelte). */
+:root { --tv-bar: 0px; }
+html[data-tv-bar] { --tv-bar: calc(48px + env(safe-area-inset-bottom)); }
+html[data-tv-bar] body { padding-bottom: var(--tv-bar); }
+html[data-tv-connected] { --tv-bar: 26px; }

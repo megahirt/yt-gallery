@@ -263,7 +263,7 @@
 		onview={chooseView}
 	/>
 {:else}
-<div class="flex h-screen" style="background: var(--color-bg);">
+<div class="flex" style="height: calc(100vh - var(--tv-bar)); background: var(--color-bg);">
 	<!-- Mobile sidebar backdrop -->
 	{#if sidebarOpen}
 		<div

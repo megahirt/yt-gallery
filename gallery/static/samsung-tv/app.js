@@ -326,6 +326,7 @@
 	var query = '';
 	var searchButtonEl = null;
 	var phoneButtonEl = null;
+	var clearEl = null; // while there is a search
 	var searchBoxEl = document.getElementById('search-box');
 	var searchInput = document.getElementById('search-input');
 	var view = 'collection'; // or 'date'
@@ -344,7 +345,7 @@
 	var memoryAnotherEl = null;
 	var returnTo = {}; // place in the left list -> { g, i }, for Right from there
 
-	// What is highlighted: { zone: 'search' | 'phone' | 'view' | 'year' | 'memory' | 'another' | 'card', g, i }
+	// What is highlighted: { zone: 'search' | 'phone' | 'clear' | 'view' | 'year' | 'memory' | 'another' | 'card', g, i }
 	var focus = null;
 	var focusedEl = null;
 
@@ -354,6 +355,7 @@
 		if (!f) return null;
 		if (f.zone === 'search') return searchButtonEl;
 		if (f.zone === 'phone') return phoneButtonEl;
+		if (f.zone === 'clear') return clearEl;
 		if (f.zone === 'view') return viewButtons[f.g];
 		if (f.zone === 'year') return yearButtons[f.g];
 		if (f.zone === 'memory') return memoryMainEl;
@@ -373,7 +375,7 @@
 			if (groups[f.g].row) followRow(f.g, f.i);
 			reveal(target);
 			loadImagesNear();
-		} else if (f.zone === 'memory' || f.zone === 'another' || f.zone === 'search' || f.zone === 'phone' || f.zone === 'view') {
+		} else if (f.zone === 'memory' || f.zone === 'another' || f.zone === 'search' || f.zone === 'phone' || f.zone === 'clear' || f.zone === 'view') {
 			setScroll(0);
 		} else if (f.zone === 'year') {
 			scrollToYear(f.g);
@@ -623,6 +625,7 @@
 		memories = query ? [] : buildMemories(videos);
 		memoryMainEl = null;
 		memoryAnotherEl = null;
+		clearEl = null;
 		returnTo = {};
 		scrollEl.innerHTML = '';
 		yearsEl.innerHTML = '';
@@ -650,9 +653,13 @@
 		yearsEl.appendChild(views);
 
 		if (query) {
-			scrollEl.appendChild(
-				el('h1', 'results', (videos.length ? 'Results for \u201c' : 'No videos found for \u201c') + query + '\u201d')
+			var results = el('div', 'results');
+			results.appendChild(
+				el('h1', '', (videos.length ? 'Results for \u201c' : 'No videos found for \u201c') + query + '\u201d')
 			);
+			clearEl = el('div', 'clear', '\u2715 Clear search');
+			results.appendChild(clearEl);
+			scrollEl.appendChild(results);
 		}
 
 		if (memories.length) {
@@ -673,7 +680,7 @@
 				messageEl.textContent = 'No videos found.';
 				scrollEl.appendChild(messageEl);
 			}
-			setFocus({ zone: 'search' });
+			setFocus({ zone: clearEl ? 'clear' : 'search' });
 			return;
 		}
 		setFocus(memories.length ? { zone: 'memory' } : { zone: 'card', g: 0, i: 0 });
@@ -693,6 +700,7 @@
 	function enterVideos() {
 		if (memoryMainEl) setFocus({ zone: 'memory' });
 		else if (cards.length) enterGroup(0, 0, false);
+		else if (clearEl) setFocus({ zone: 'clear' });
 	}
 
 	// Right or OK on a year or kind: back to the card Left was pressed on, or
@@ -731,7 +739,11 @@
 				if (row > 0) setFocus({ zone: 'card', g: f.g, i: f.i - columns });
 				else if (f.g > 0) enterGroup(f.g - 1, isRow ? 0 : col, true);
 				else if (memoryMainEl) setFocus({ zone: 'memory' });
+				else if (clearEl) setFocus({ zone: 'clear' });
 			}
+		} else if (f.zone === 'clear') {
+			if (dir === 'down' && cards.length) enterGroup(0, 0, false);
+			else if (dir === 'left') setFocus(yearButtons.length ? { zone: 'year', g: 0 } : { zone: 'search' });
 		} else if (f.zone === 'search') {
 			if (dir === 'down') setFocus({ zone: 'phone' });
 			else if (dir === 'right') enterVideos();
@@ -766,6 +778,7 @@
 		if (!f) return;
 		if (f.zone === 'search') openSearch();
 		else if (f.zone === 'phone') openPhone();
+		else if (f.zone === 'clear') search('');
 		else if (f.zone === 'view') setView(VIEWS[f.g][0]);
 		else if (f.zone === 'card') openVideo(groups[f.g].videos[f.i]);
 		else if (f.zone === 'memory') openVideo(memories[memoryIndex].video);
@@ -1101,6 +1114,7 @@
 	var upNext = []; // videos
 	var question = null; // the open request, or the wait before the next one
 	var obeyed = [];
+	var connected = false; // a phone plays its videos here now
 
 	function tvKey(create) {
 		try {
@@ -1145,9 +1159,12 @@
 		var mine = { xhr: null, timer: null };
 		question = mine;
 		mine.xhr = post(
-			{ action: 'tv-wait', got: got },
+			{ action: 'tv-wait', got: got, connected: connected },
 			function (answer) {
 				if (question !== mine) return;
+				connected = !!answer.connected;
+				document.getElementById('connected').hidden = !connected;
+				document.body.classList.toggle('connected', connected);
 				answer.commands.forEach(function (command) {
 					if (obeyed.indexOf(command.id) >= 0) return;
 					obeyed = obeyed.slice(-50).concat(command.id);

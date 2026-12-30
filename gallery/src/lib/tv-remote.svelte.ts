@@ -33,7 +33,13 @@ let queue: string[] = [];
 let asking: AbortController | null = null;
 
 /** For the window that shows the code (TvPhone.svelte). */
-export const phoneLink = $state({ code: '', error: '', linked: false });
+export const phoneLink = $state({
+	code: '',
+	error: '',
+	linked: false,
+	/** A phone plays its videos here now (TvConnected.svelte). */
+	connected: false
+});
 
 /** This TV's secret, which the phones linked to it know. */
 function tvKey(create = false): string | null {
@@ -79,7 +85,11 @@ async function listen() {
 	sendState();
 	while (!signal.aborted) {
 		try {
-			const { commands } = await call<{ commands: Command[] }>({ action: 'tv-wait', got }, signal);
+			const { commands, connected } = await call<{ commands: Command[]; connected?: boolean }>(
+				{ action: 'tv-wait', got, connected: phoneLink.connected },
+				signal
+			);
+			phoneLink.connected = !!connected;
 			got = commands.map((c) => c.id);
 			for (const command of commands) {
 				if (done.includes(command.id)) continue;

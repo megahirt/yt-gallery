@@ -492,6 +492,18 @@ test.describe('TV voice search', () => {
 		await expect(page.locator('h2.tv-year-heading')).toHaveText(['2023']);
 	});
 
+	for (const [words, found] of [['christmas', 1], ['christmas grandma', 0]] as const) {
+		test(`Clear search shows all videos again (${found} found)`, async ({ page }) => {
+			await openHome(page);
+			await voice(page, words);
+			await expect(page.locator('.tv-card')).toHaveCount(found);
+			if (found) await expect(page.locator('.tv-card')).toHaveAttribute('data-tv-up', '.tv-clear');
+			await page.getByRole('button', { name: 'Clear search' }).click();
+			await expect(page.getByRole('button', { name: 'Clear search' })).toHaveCount(0);
+			await expect(page.locator('.tv-card')).toHaveCount(sampleVideos.length);
+		});
+	}
+
 	test('Back clears the search', async ({ page }) => {
 		await openHome(page);
 		await voice(page, 'christmas');

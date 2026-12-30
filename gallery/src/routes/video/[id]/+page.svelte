@@ -9,6 +9,8 @@
 	import { tv } from '$lib/tv.svelte';
 	import TvVideo from '$lib/components/tv/TvVideo.svelte';
 	import PlayOnTv from '$lib/components/PlayOnTv.svelte';
+	import TvPanel from '$lib/components/TvPanel.svelte';
+	import { connection } from '$lib/tv-connection.svelte';
 	import VideoCard from '$lib/components/VideoCard.svelte';
 
 	type VideoStore = {
@@ -95,6 +97,7 @@
 	// Moving to another video reuses this page, so stop the previous player.
 	$effect(() => {
 		videoId;
+		connection.tv; // It goes on on the TV.
 		playing = false;
 	});
 
@@ -180,7 +183,9 @@
 		{:else}
 			<!-- Player -->
 			<div class="player-wrap">
-				{#if playing}
+				{#if connection.tv}
+					<TvPanel {video} thumbnail={thumbnail?.url} />
+				{:else if playing}
 					<iframe
 						src="https://www.youtube-nocookie.com/embed/{video.id}?autoplay=1"
 						title={video.title}

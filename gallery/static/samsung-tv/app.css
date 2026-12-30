@@ -117,11 +117,34 @@ p {
 	outline: none;
 }
 .results {
+	display: flex;
+	align-items: center;
 	font-family: var(--font-heading);
 	font-size: 1.5rem;
 	font-weight: 600;
 	margin: 8px 0 0 8px;
 	color: var(--color-text-soft);
+}
+.results h1 {
+	font-size: inherit;
+	font-weight: inherit;
+}
+.clear {
+	flex-shrink: 0;
+	margin-left: 24px;
+	padding: 8px 22px;
+	font-family: var(--font-body);
+	font-size: 1.125rem;
+	color: var(--color-text);
+	background: var(--color-surface);
+	border: 2px solid var(--color-border);
+	border-radius: 999px;
+}
+.clear.focused {
+	background: var(--color-accent);
+	border-color: var(--color-accent);
+	color: #fff;
+	box-shadow: 0 0 0 4px var(--color-text);
 }
 .year {
 	flex-shrink: 0;
@@ -594,4 +617,24 @@ p {
 .phone-note {
 	font-size: 1.375rem;
 	color: var(--color-text-soft);
+}
+
+/* The thin strip while a phone is connected, also over a video. */
+.connected-bar {
+	position: fixed;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 60;
+	height: 36px;
+	line-height: 36px;
+	background: rgba(166, 124, 82, 0.92);
+	color: #fff;
+	font-size: 1.25rem;
+	font-weight: 600;
+	text-align: center;
+}
+.connected .home {
+	height: calc(100vh - 36px);
+	margin-top: 36px;
 }

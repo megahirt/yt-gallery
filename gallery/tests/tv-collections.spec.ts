@@ -176,5 +176,14 @@ test.describe('Samsung TV page', () => {
 		await page.keyboard.press('Enter');
 		await expect(page.locator('.row-title')).toHaveText(['The Show6 videos']);
 		await expect(at(page)).toContainText('Video s0');
+		await press(page, 'Up');
+		await expect(at(page)).toHaveText(/Clear search/);
+		await press(page, 'OK');
+		await expect(page.locator('.memory-main.focused')).toBeVisible();
+
+		await press(page, 'Left', 'Up', 'Up', 'Up', 'Up', 'OK');
+		await page.keyboard.type('nothing like it');
+		await page.keyboard.press('Enter');
+		await expect(at(page)).toHaveText(/Clear search/);
 	});
 });
