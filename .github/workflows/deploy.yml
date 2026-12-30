@@ -76,6 +76,12 @@ jobs:
           ssh-key: ${{ secrets.CATALOG_DEPLOY_KEY }}
           path: fetch/catalog
 
+      - name: Keep the sites' addresses out of this log
+        # The log of a public repo is public, and later steps (the upload lists
+        # every file) would print the private paths. Masked, they show as ***.
+        continue-on-error: true # without the catalog nothing is deployed
+        run: jq -r '.[] | ltrimstr("/") | "::add-mask::" + .' fetch/catalog/site_paths.json
+
       - name: Fetch videos
         id: fetch
         continue-on-error: true # fall back to the live copy below
