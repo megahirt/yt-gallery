@@ -34,6 +34,7 @@ test.describe('TV mode switch', () => {
 	test('?tv=1 turns TV mode on', async ({ page }) => {
 		await page.goto('/?tv=1');
 		await expect(page.locator('html[data-tv]')).toHaveCount(1);
+		await expect(page.locator('.tv-version')).toHaveText(/^(dev|v\d.*)$/);
 	});
 
 	test('TV mode survives navigation', async ({ page }) => {

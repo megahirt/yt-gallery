@@ -123,6 +123,10 @@ test.describe('Samsung TV page', () => {
 		await expect(page.locator('.memory-main.focused')).toBeVisible();
 	});
 
+	test('shows a version', async ({ page }) => {
+		await expect(page.locator('#version')).toHaveText('dev');
+	});
+
 	test('by date: the remote goes through the years as before', async ({ page }) => {
 		await press(page, 'Left', 'Up');
 		await expect(at(page)).toHaveText('By date');

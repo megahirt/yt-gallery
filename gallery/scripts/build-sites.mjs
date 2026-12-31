@@ -98,6 +98,9 @@ try {
 		mkdirSync(dirname(target), { recursive: true });
 		cpSync(join(GALLERY, 'build'), target, { recursive: true });
 		renameSync(join(target, '404.html'), join(target, SHELL));
+		const samsungPage = join(target, 'samsung-tv', 'index.html');
+		const version = process.env.PUBLIC_BUILD_VERSION || 'dev';
+		writeFileSync(samsungPage, readFileSync(samsungPage, 'utf8').replace('class="version">dev<', `class="version">${version}<`));
 		// Installed as an app, each site carries its own name.
 		const manifestFile = join(target, 'manifest.webmanifest');
 		const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));

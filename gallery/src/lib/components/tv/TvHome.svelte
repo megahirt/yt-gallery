@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { base } from '$app/paths';
 	import type { Video } from '$lib/types';
-	import { SITE_NAME } from '$lib/config';
+	import { SITE_NAME, VERSION } from '$lib/config';
 	import { groupByYear } from '$lib/tv-groups';
 	import { createGlide } from '$lib/tv-glide';
 	import { clearQueue } from '$lib/tv-remote.svelte';
@@ -174,6 +174,7 @@
 <div class="tv-home">
 	<header class="tv-top">
 		<span class="tv-site">{SITE_NAME}</span>
+		<span class="tv-version">{VERSION}</span>
 	</header>
 	<div class="tv-body">
 		{#if store.loading}
@@ -276,6 +277,9 @@
 		overflow: hidden;
 	}
 	.tv-top {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
 		padding: 14px 24px 4px;
 		flex-shrink: 0;
 	}
@@ -319,6 +323,10 @@
 		font-family: var(--font-heading);
 		font-size: 1.5rem;
 		font-weight: 600;
+	}
+	.tv-version {
+		font-size: 0.875rem;
+		color: var(--color-text-soft);
 	}
 	.tv-body {
 		display: flex;
